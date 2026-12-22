@@ -108,12 +108,6 @@ class _ArTestState extends State<ArTest> {
       }
     }
     if (!mounted) return;
-    // hide the plane overlay and stop searching for planes
-    await session!.onInitialize(
-        showAnimatedGuide: false,
-        showFeaturePoints: false,
-        showPlanes: false,
-        handleTaps: false);
     clock.start();
     timer = Timer.periodic(const Duration(milliseconds: 33), (_) {
       final t = clock.elapsedMicroseconds / 1e6;
@@ -122,6 +116,12 @@ class _ArTestState extends State<ArTest> {
       }
     });
     setState(() => message = count == 3 ? '' : 'ظهر $count من 3 درونات');
+    // hide the plane overlay and stop searching for planes
+    session!.onInitialize(
+        showAnimatedGuide: false,
+        showFeaturePoints: false,
+        showPlanes: false,
+        handleTaps: false);
   }
 
   @override
