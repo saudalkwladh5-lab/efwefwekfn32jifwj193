@@ -58,6 +58,9 @@ dev_dependencies:
 flutter:
   assets:
     - assets/models/robot.glb
+    - assets/models/drone_alpha.glb
+    - assets/models/drone_phantom.glb
+    - assets/models/drone_guardian.glb
     - assets/logo.png
     - assets/robot.png
     - assets/rank.png
@@ -97,5 +100,6 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
 
 
