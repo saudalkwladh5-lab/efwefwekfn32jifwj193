@@ -1,0 +1,319 @@
+﻿import 'health_bar.dart';
+import 'dart:async';
+import 'dart:math';
+import 'package:camera/camera.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+
+const purple = Color(0xFF8B45FF);
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await SystemChrome.setPreferredOrientations(
+      [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  runApp(const MaterialApp(debugShowCheckedModeBanner: false, home: Game()));
+}
+
+class Game extends StatefulWidget {
+  const Game({super.key});
+  @override
+  State<Game> createState() => _GameState();
+}
+
+class _GameState extends State<Game>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+  static const magazine = 12;
+  CameraController? camera;
+  String? error;
+  int ammo = magazine, health = 500, seed = 0;
+  bool starting = false, reloading = false, flash = false, torch = false;
+  late final AnimationController hit = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1400));
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    startCamera();
+  }
+
+  Future<void> startCamera() async {
+    if (starting || camera != null) return;
+    starting = true;
+    try {
+      final all = await availableCameras();
+      final back = all.firstWhere(
+          (c) => c.lensDirection == CameraLensDirection.back,
+          orElse: () => all.first);
+      final c = CameraController(back, ResolutionPreset.medium,
+          enableAudio: false);
+      await c.initialize();
+      if (!mounted) {
+        await c.dispose();
+        return;
+      }
+      setState(() {
+        camera = c;
+        error = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => error = '$e');
+    } finally {
+      starting = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive && camera != null) {
+      final old = camera!;
+      setState(() {
+        camera = null;
+        torch = false;
+      });
+      old.dispose();
+    } else if (state == AppLifecycleState.resumed) {
+      startCamera();
+    }
+  }
+
+  void fire() {
+    if (health == 0 || reloading || ammo == 0) return;
+    HapticFeedback.heavyImpact();
+    SystemSound.play(SystemSoundType.click);
+    setState(() {
+      ammo--;
+      flash = true;
+    });
+    Timer(const Duration(milliseconds: 90), () {
+      if (mounted) setState(() => flash = false);
+    });
+  }
+
+  void takeHit() {
+    if (health == 0) return;
+    HapticFeedback.vibrate();
+    setState(() {
+      health = max(0, health - 20);
+      seed++;
+    });
+    hit.reverse(from: 1);
+  }
+
+  void restart() {
+    hit.value = 0;
+    setState(() {
+      health = 500;
+      ammo = magazine;
+    });
+  }
+
+  Future<void> reload() async {
+    if (reloading || ammo == magazine) return;
+    setState(() => reloading = true);
+    await Future.delayed(const Duration(milliseconds: 1500));
+    if (mounted) {
+      setState(() {
+        ammo = magazine;
+        reloading = false;
+      });
+    }
+  }
+
+  Future<void> toggleTorch() async {
+    try {
+      await camera?.setFlashMode(torch ? FlashMode.off : FlashMode.torch);
+      if (mounted) setState(() => torch = !torch);
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    hit.dispose();
+    camera?.dispose();
+    super.dispose();
+  }
+
+  Widget button(String text, VoidCallback onTap, double size) => GestureDetector(
+        onTapDown: (_) => onTap(),
+        child: Container(
+          width: size,
+          height: size,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.black54,
+            border: Border.all(color: purple, width: 3),
+          ),
+          child: Text(text,
+              textDirection: TextDirection.rtl,
+              style: const TextStyle(color: Colors.white, fontSize: 18)),
+        ),
+      );
+
+  Widget healthBar() {
+    final color = health > 240
+        ? Colors.lightGreenAccent
+        : health > 120
+            ? Colors.orange
+            : Colors.red;
+    return Container(
+      width: 260,
+      height: 22,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+          color: Colors.black54,
+          border: Border.all(color: Colors.white70, width: 1.5)),
+      alignment: Alignment.centerLeft,
+      child: AnimatedContainer(
+          duration: const Duration(milliseconds: 250),
+          width: 251 * health / 400,
+          color: color),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = camera;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(fit: StackFit.expand, children: [
+        if (c != null)
+          FittedBox(
+            fit: BoxFit.cover,
+            clipBehavior: Clip.hardEdge,
+            child: SizedBox(
+              width: c.value.previewSize!.width,
+              height: c.value.previewSize!.height,
+              child: CameraPreview(c),
+            ),
+          )
+        else
+          Center(
+              child: Text(error ?? '...',
+                  style: const TextStyle(color: Colors.white))),
+        IgnorePointer(child: CustomPaint(painter: Reticle(flash))),
+        IgnorePointer(
+          child: AnimatedBuilder(
+            animation: hit,
+            builder: (_, __) =>
+                CustomPaint(painter: Blood(hit.value, seed)),
+          ),
+        ),
+        Positioned(top: 8, left: 0, right: 0, child: Center(child: HpBar(health))),
+        Positioned(
+          top: 20,
+          right: 30,
+          child: Text(reloading ? 'تلقيم...' : '$ammo / $magazine',
+              textDirection:
+                  reloading ? TextDirection.rtl : TextDirection.ltr,
+              style: const TextStyle(color: Colors.white, fontSize: 28)),
+        ),
+        Positioned(right: 30, bottom: 30, child: button('إطلاق', fire, 110)),
+        Positioned(left: 30, bottom: 30, child: button('تلقيم', reload, 80)),
+        Positioned(left: 30, top: 20, child: button('ضوء', toggleTorch, 64)),
+        Positioned(
+            bottom: 20,
+            left: 0,
+            right: 0,
+            child: Center(child: button('إصابة', takeHit, 70))),
+        if (health == 0)
+          Container(
+            color: const Color(0xCC400000),
+            alignment: Alignment.center,
+            child: button('إعادة', restart, 130),
+          ),
+      ]),
+    );
+  }
+}
+
+class Reticle extends CustomPainter {
+  Reticle(this.firing);
+  final bool firing;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final o = size.center(Offset.zero);
+    final r = firing ? 48.0 : 40.0;
+    for (final layer in [(Colors.black87, 5.0), (purple, 2.5)]) {
+      final p = Paint()
+        ..color = layer.$1
+        ..strokeWidth = layer.$2
+        ..style = PaintingStyle.stroke;
+      for (var i = 0; i < 4; i++) {
+        canvas.drawArc(Rect.fromCircle(center: o, radius: r),
+            i * pi / 2 + 0.3, pi / 2 - 0.6, false, p);
+        final d = Offset(cos(i * pi / 2), sin(i * pi / 2));
+        final side = Offset(-d.dy, d.dx) * 5;
+        canvas.drawLine(o + d * 12, o + d * (r + 18), p);
+        canvas.drawLine(o + d * 25 - side, o + d * 25 + side, p);
+      }
+      canvas.drawCircle(o, 2, p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(Reticle old) => old.firing != firing;
+}
+
+class Blood extends CustomPainter {
+  Blood(this.power, this.seed);
+  final double power;
+  final int seed;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (power == 0) return;
+    final rect = Offset.zero & size;
+    final flash = ((power - 0.7) / 0.3).clamp(0.0, 1.0);
+    canvas.drawRect(
+        rect, Paint()..color = Colors.red.withValues(alpha: 0.5 * flash));
+    canvas.drawRect(
+        rect,
+        Paint()
+          ..shader = RadialGradient(radius: 0.9, colors: [
+            Colors.transparent,
+            const Color(0xFF8B0000).withValues(alpha: 0.9 * power),
+          ], stops: const [
+            0.5,
+            1.0
+          ]).createShader(rect));
+
+    final random = Random(seed);
+    final p = Paint()
+      ..color = const Color(0xFF7A0000).withValues(alpha: power);
+    for (var i = 0; i < 14; i++) {
+      final along = random.nextDouble();
+      final depth = random.nextDouble() * 40;
+      final spot = switch (i % 4) {
+        0 => Offset(along * size.width, depth),
+        1 => Offset(size.width - depth, along * size.height),
+        2 => Offset(along * size.width, size.height - depth),
+        _ => Offset(depth, along * size.height),
+      };
+      final big = 10 + random.nextDouble() * 22;
+      canvas.drawCircle(spot, big, p);
+      for (var j = 0; j < 6; j++) {
+        final away = Offset(
+            random.nextDouble() - 0.5, random.nextDouble() - 0.5);
+        canvas.drawCircle(
+            spot + away * big * 4, 2 + random.nextDouble() * 5, p);
+      }
+      if (i % 4 == 0) {
+        canvas.drawRRect(
+            RRect.fromRectAndRadius(
+                Rect.fromLTWH(spot.dx - 3, spot.dy, 6,
+                    big + random.nextDouble() * 60),
+                const Radius.circular(3)),
+            p);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(Blood old) => old.power != power || old.seed != seed;
+}
+
