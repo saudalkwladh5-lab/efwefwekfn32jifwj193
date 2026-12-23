@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'progress.dart';
 import 'menu_live.dart';
+import 'lobby.dart';
 
 const _gold = Color(0xFFFFB62E), _teal = Color(0xFF27D9C3), _blue = Color(0xFF1E9BFF);
 
@@ -88,7 +89,7 @@ class _Screen extends StatelessWidget {
                                     Image.asset('assets/logo.png', width: 250, height: 76, fit: BoxFit.contain),
                                     const SizedBox(width: 120),
                                     nav('HOME', Icons.home, home),
-                                    nav('ARMORY', Icons.construction, () => _soon(context, 'ARMORY')),
+                                    nav('ARMORY', Icons.construction, () => _go(context, const Armory())),
                                     nav('RANKINGS', Icons.emoji_events, () => _soon(context, 'RANKINGS')),
                                     nav('REWARDS', Icons.card_giftcard, rewards),
                                     const Spacer(),
@@ -134,22 +135,21 @@ class Home extends StatelessWidget {
                         child: ListenableBuilder(
                             listenable: progress,
                             builder: (_, __) => Stack(children: [
-                                  Image.asset('assets/menu.jpg'),
- const Positioned.fill(child: MenuLive()),
-                                  value(1430, 42, 1474, 82, const Color(0xFF091E43), Text('${progress.rank + 1}', style: _t(32))),
+                                  const Positioned.fill(child: MenuLive()),
+                                  at(1364, 30, 1546, 95, const CoinPill()),
                                   value(1190, 810, 1446, 877, const Color(0xFF182748), SizedBox(width: 250, child: Column(children: [
                                     Text('Level ${progress.rank + 1}  •  ${progress.xp} XP', style: _t(22)),
                                     const SizedBox(height: 8),
                                     LinearProgressIndicator(value: progress.toNext, minHeight: 18, color: _teal),
                                   ]))),
                                   value(1543, 822, 1636, 868, const Color(0xFF10203D), Text('${progress.xp}', style: _t(34))),
-                                  tap(710, 0, 865, 117, () => _soon(context, 'ARMORY')),
+                                  tap(710, 0, 865, 117, () => _go(context, const Armory())),
                                   tap(875, 0, 1025, 117, () => _soon(context, 'RANKINGS')),
                                   tap(1045, 0, 1200, 117, rewards),
                                   tap(0, 772, 532, 898, rewards),
                                   tap(1573, 27, 1642, 95, () => _soon(context, 'SETTINGS')),
                                   tap(20, 245, 545, 693, () => _go(context, Builder(builder: solo))),
-                                  tap(550, 643, 790, 712, () => _join(context)),
+                                  tap(550, 643, 790, 712, () => openJoin(context)),
                                   tap(802, 643, 1048, 712, () => _rooms(context, 'CREATE ROOM',
                                       {'FREE FOR ALL': ['1 ضد 1', for (var i = 3; i <= 6; i++) '$i لاعبين']})),
                                   tap(1137, 262, 1620, 704, () => _rooms(context, 'TEAMS', {
@@ -169,20 +169,10 @@ void _rooms(BuildContext context, String title, Map<String, List<String>> groups
         Padding(padding: const EdgeInsets.all(8), child: Text(g.key, style: _t(19, _teal))),
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final s in g.value)
-            FilledButton(onPressed: () => _say(context, s, const Text('اللعب الجماعي قريباً')), child: Text(s)),
+            FilledButton(onPressed: () => openLobby(context, title, s), child: Text(s)),
         ]),
       ]
     ])));
-
-void _join(BuildContext context) => _say(
-    context,
-    'JOIN ROOM',
-    Column(mainAxisSize: MainAxisSize.min, children: [
-      TextField(style: _t(22), textAlign: TextAlign.center, decoration: const InputDecoration(hintText: 'كود الغرفة')),
-      const SizedBox(height: 10),
-      const Text('الانضمام إلى الغرف قريباً'),
-    ]));
-
 
 class _Rewards extends StatelessWidget {
   const _Rewards();
