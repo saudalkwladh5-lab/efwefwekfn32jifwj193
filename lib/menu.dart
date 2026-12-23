@@ -126,6 +126,7 @@ class Home extends StatelessWidget {
 
     return Scaffold(
         backgroundColor: const Color(0xFF0B1533),
+        resizeToAvoidBottomInset: false,
         body: SafeArea(
             child: Center(
                 child: FittedBox(
@@ -137,7 +138,7 @@ class Home extends StatelessWidget {
                             builder: (_, __) => Stack(children: [
                                   const Positioned.fill(child: MenuLive()),
                                   at(1364, 30, 1546, 95, const CoinPill()),
-                                  value(1190, 810, 1446, 877, const Color(0xFF182748), SizedBox(width: 250, child: Column(children: [
+                                  value(1380, 810, 1636, 877, const Color(0xFF182748), SizedBox(width: 250, child: Column(children: [
                                     Text('Level ${progress.rank + 1}  •  ${progress.xp} XP', style: _t(22)),
                                     const SizedBox(height: 8),
                                     LinearProgressIndicator(value: progress.toNext, minHeight: 18, color: _teal),

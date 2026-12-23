@@ -75,6 +75,7 @@ flutter:
     - assets/menu.jpg
     - assets/weapons/
     - assets/lobby.jpg
+    - assets/lobby_neon.jpg
     - assets/menu/
     - assets/robot.png
     - assets/rank.png

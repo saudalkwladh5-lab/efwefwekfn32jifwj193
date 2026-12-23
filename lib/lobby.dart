@@ -14,7 +14,7 @@ Widget _page(Widget child) => Scaffold(
     backgroundColor: const Color(0xFF070E26),
     resizeToAvoidBottomInset: false,
     body: Stack(children: [
-      Positioned.fill(child: Image.asset('assets/lobby.jpg', fit: BoxFit.cover)),
+      Positioned.fill(child: Image.asset('assets/lobby_neon.jpg', fit: BoxFit.cover)),
       SafeArea(child: Center(child: FittedBox(child: SizedBox(width: 1672, height: 941, child: child)))),
     ]));
 
@@ -24,7 +24,7 @@ const _botCode = 'UE69V9VT';
 
 String _newCode() {
   final r = Random.secure();
-  return List.generate(6, (_) => _codeChars[r.nextInt(_codeChars.length)]).join();
+  return List.generate(8, (_) => _codeChars[r.nextInt(_codeChars.length)]).join();
 }
 
 class _Upper extends TextInputFormatter {
@@ -48,17 +48,27 @@ void _overlay(BuildContext context, Widget Function(BuildContext) panel, {bool m
             child: ScaleTransition(
                 scale: Tween(begin: .85, end: 1.0).animate(CurvedAnimation(parent: a, curve: Curves.easeOutBack)),
                 child: child)),
-        pageBuilder: (d, _, __) => PopScope(
-            canPop: !mustStay,
-            child: Padding(
-                padding: MediaQuery.viewInsetsOf(d),
-                child: SafeArea(
-                    child: Center(
-                        child: FittedBox(
-                            child: SizedBox(
-                                width: 1672,
-                                height: 941,
-                                child: Center(child: Material(type: MaterialType.transparency, child: panel(d))))))))));
+        pageBuilder: (d, _, __) {
+          final screen = MediaQuery.sizeOf(d);
+          final k = min(screen.width / 1672, screen.height / 941);
+          return PopScope(
+              canPop: !mustStay,
+              child: Padding(
+                  padding: MediaQuery.viewInsetsOf(d),
+                  child: SafeArea(
+                      child: Center(
+                          child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: SizedBox(
+                                  width: 920 * k,
+                                  height: 650 * k,
+                                  child: FittedBox(
+                                      child: SizedBox(
+                                          width: 920,
+                                          height: 650,
+                                          child: Center(
+                                              child: Material(type: MaterialType.transparency, child: panel(d))))))))))); 
+        });
 
 // a box with two cut corners
 class _Cut extends CustomClipper<Path> {
@@ -187,7 +197,7 @@ class _JoinState extends State<_Join> {
             const SizedBox(height: 30),
             const _Radar(),
             const SizedBox(height: 12),
-            Text(_code.length >= 6 ? '\u{627}\u{644}\u{631}\u{628}\u{637} \u{628}\u{64A}\u{646} \u{627}\u{644}\u{647}\u{648}\u{627}\u{62A}\u{641} \u{642}\u{631}\u{64A}\u{628}\u{627}\u{64B}' : 'LOOKING FOR NEARBY PHONES\u{2026}',
+            Text(_code.length == 8 ? '\u{627}\u{644}\u{631}\u{628}\u{637} \u{628}\u{64A}\u{646} \u{627}\u{644}\u{647}\u{648}\u{627}\u{62A}\u{641} \u{642}\u{631}\u{64A}\u{628}\u{627}\u{64B}' : 'LOOKING FOR NEARBY PHONES\u{2026}',
                 style: _s(30, const Color(0xFFD5E2FF))),
             const Spacer(),
             Container(height: 8, color: const Color(0xFF2DFFB0)),
@@ -208,50 +218,164 @@ void openLobby(BuildContext context, String title, String size) {
               _newCode())));
 }
 
+// one color per player, as in the reference picture
+const _colors = [
+  Color(0xFFA94DFF),
+  Color(0xFF1E9BFF),
+  Color(0xFFFF2FB3),
+  Color(0xFF35E84A),
+  Color(0xFFFF9A1F),
+  Color(0xFF2FE6FF),
+];
+
+// neon card: glow, dark body, glossy stripes, colored top and a reflection on the floor
+class _Neon extends CustomPainter {
+  _Neon(this.color, {required this.header, required this.mirror});
+  final Color color;
+  final bool header, mirror;
+
+  Path _shape(Size s) {
+    final c = s.width * .09;
+    return Path()
+      ..moveTo(c, 0)
+      ..lineTo(s.width - c, 0)
+      ..lineTo(s.width, c)
+      ..lineTo(s.width, s.height - c)
+      ..lineTo(s.width - c, s.height)
+      ..lineTo(c, s.height)
+      ..lineTo(0, s.height - c)
+      ..lineTo(0, c)
+      ..close();
+  }
+
+  @override
+  void paint(Canvas canvas, Size s) {
+    final shape = _shape(s), w = s.width, h = s.height;
+    if (mirror) {
+      final floor = Rect.fromLTWH(w * .04, h + 8, w * .92, 150);
+      canvas.drawRect(
+          floor,
+          Paint()
+            ..shader = LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [color.withValues(alpha: .55), color.withValues(alpha: 0)]).createShader(floor));
+    }
+    for (final (width, alpha) in const [(30.0, .08), (20.0, .14), (12.0, .28)]) {
+      canvas.drawPath(
+          shape,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = width
+            ..color = color.withValues(alpha: alpha));
+    }
+    canvas.save();
+    canvas.clipPath(shape);
+    canvas.drawRect(
+        Offset.zero & s,
+        Paint()
+          ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color.lerp(color, const Color(0xFF06061E), .72)!,
+                const Color(0xF2090620),
+                Color.lerp(color, const Color(0xFF06061E), .55)!,
+              ]).createShader(Offset.zero & s));
+    Path slant(double x, double top, double bottom, double width) => Path()
+      ..moveTo(x, bottom)
+      ..lineTo(x + (bottom - top) * .8, top)
+      ..lineTo(x + (bottom - top) * .8 + width, top)
+      ..lineTo(x + width, bottom)
+      ..close();
+    canvas.drawPath(slant(w * .38, h * .66, h, w * .14), Paint()..color = color.withValues(alpha: .45));
+    canvas.drawPath(slant(w * .62, h * .7, h, w * .05), Paint()..color = color.withValues(alpha: .8));
+    canvas.drawPath(slant(w * .05, 0, h * .5, w * .1), Paint()..color = Colors.white.withValues(alpha: .07));
+    if (header) {
+      final top = Rect.fromLTWH(0, 0, w, h * .31);
+      canvas.drawRect(
+          top,
+          Paint()
+            ..shader = LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [color, Color.lerp(color, const Color(0xFF12063A), .55)!]).createShader(top));
+      canvas.drawPath(slant(w * .06, 0, h * .31, w * .16), Paint()..color = Colors.white.withValues(alpha: .2));
+      canvas.drawPath(slant(w * .7, 0, h * .31, w * .06), Paint()..color = Colors.white.withValues(alpha: .28));
+    }
+    canvas.restore();
+    canvas.drawPath(
+        shape,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 5
+          ..color = color);
+    canvas.drawPath(
+        shape,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6
+          ..color = Colors.white.withValues(alpha: .85));
+  }
+
+  @override
+  bool shouldRepaint(_Neon old) => old.color != color || old.header != header || old.mirror != mirror;
+}
+
 class _Lobby extends StatelessWidget {
   const _Lobby(this.mode, this.count, this.firstTeam, this.code, {this.bots = 0});
   final String mode, code;
   final int count, firstTeam, bots;
 
-  static const _bots = [
-    ('VIPER', 1, Color(0xFFFF5C7A)),
-    ('GHOST', 2, Color(0xFF4DFFA0)),
-    ('NOVA', 3, _gold),
-    ('REAPER', 4, _purple),
-  ];
+  static const _bots = [('VIPER', 1), ('GHOST', 2), ('NOVA', 3), ('REAPER', 4)];
 
-  Widget _bot(int i, double w, double h) {
-    final (name, gun, color) = _bots[i - 1];
-    return SizedBox(
-        width: w,
-        height: h,
-        child: _frame(
-            edge: color,
-            Column(children: [
-              Expanded(
-                  flex: 3,
-                  child: Stack(alignment: Alignment.center, children: [
-                    Transform(
-                        transform: Matrix4.skewX(-.3),
-                        alignment: Alignment.center,
-                        child: Container(width: w * .62, color: color.withValues(alpha: .75))),
-                    FittedBox(child: Text('${i + 1}'.padLeft(2, '0'), style: _s(92))),
-                  ])),
-              Container(
-                  height: h * .13,
-                  alignment: Alignment.center,
-                  color: const Color(0xFF0A1236),
-                  child: Text(name, style: _s(w * .12))),
-              Expanded(
-                  flex: 4,
-                  child: Padding(padding: const EdgeInsets.all(6), child: Image.asset('assets/weapons/w${gun + 1}.png'))),
-              Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                  child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    Text(weaponNames[gun], style: _s(w * .075, color)),
-                    Text('BOT', style: _s(w * .075, Colors.white70)),
-                  ])),
-            ])));
+  Widget _player(int number, String name, int gun, Color color, double w, double h, bool mirror) => SizedBox(
+      width: w,
+      height: h,
+      child: CustomPaint(
+          painter: _Neon(color, header: true, mirror: mirror),
+          child: Column(children: [
+            SizedBox(height: h * .31, child: Center(child: FittedBox(child: Text('$number', style: _s(h * .2))))),
+            Container(
+                height: h * .13,
+                width: w,
+                margin: const EdgeInsets.symmetric(horizontal: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                color: const Color(0xD9080522),
+                child: FittedBox(fit: BoxFit.scaleDown, child: Text(name, style: _s(h * .075)))),
+            Expanded(
+                child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+                    child: Image.asset('assets/weapons/w${gun + 1}.png', fit: BoxFit.contain))),
+            SizedBox(height: h * .1),
+          ])));
+
+  Widget _waiting(Color color, double w, double h, bool mirror) => SizedBox(
+      width: w,
+      height: h,
+      child: CustomPaint(
+          painter: _Neon(color, header: false, mirror: mirror),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Stack(alignment: Alignment.center, children: [
+              Icon(Icons.hexagon_outlined, color: color, size: w * .46),
+              Icon(Icons.hourglass_top, color: Colors.white, size: w * .18),
+            ]),
+            const SizedBox(height: 10),
+            Text('WAITING', style: _s(w * .1)),
+          ])));
+
+  Widget _card(int i, double w, double h, bool mirror) {
+    final color = mode == 'TEAMS' ? _colors[i < firstTeam ? 1 : 2] : _colors[i % _colors.length];
+    if (i == 0) {
+      return ListenableBuilder(
+          listenable: profile,
+          builder: (_, __) => _player(1, profile.name, profile.weapon, color, w, h, mirror));
+    }
+    if (i <= bots) {
+      final (name, gun) = _bots[i - 1];
+      return _player(i + 1, name, gun, color, w, h, mirror);
+    }
+    return _waiting(color, w, h, mirror);
   }
 
   // each card arrives a little after the one before it
@@ -262,105 +386,43 @@ class _Lobby extends StatelessWidget {
       builder: (_, v, c) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 140 * (1 - v)), child: c)),
       child: child);
 
-  Widget _card(int i, double w, double h) {
-    final edge = i < firstTeam ? _cyan : _purple;
-    final number = '${i + 1}'.padLeft(2, '0');
-    if (i > 0 && i <= bots) return _bot(i, w, h);
-    if (i > 0) {
-      return SizedBox(
-          width: w,
-          height: h,
-          child: _frame(
-              edge: edge.withValues(alpha: .45),
-              fill: const Color(0x55102060),
-              Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Text(number, style: _s(w * .28, edge.withValues(alpha: .35))),
-                Text('WAITING\u{2026}', style: _s(w * .08, Colors.white38)),
-              ])));
-    }
-    return SizedBox(
-        width: w,
-        height: h,
-        child: _frame(
-            edge: edge,
-            ListenableBuilder(
-                listenable: profile,
-                builder: (_, __) => Column(children: [
-                      Expanded(
-                          flex: 3,
-                          child: Stack(alignment: Alignment.center, children: [
-                            Positioned.fill(child: Image.asset('assets/lobby.jpg', fit: BoxFit.cover)),
-                            Transform(
-                                transform: Matrix4.skewX(-.3),
-                                alignment: Alignment.center,
-                                child: Container(width: w * .62, color: edge)),
-                            FittedBox(child: Text(number, style: _s(92))),
-                          ])),
-                      Container(
-                          height: h * .13,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          color: const Color(0xFF0A1236),
-                          child: Row(children: [
-                            Expanded(
-                                child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(profile.name, style: _s(32)))),
-                            Image.asset('assets/rank.png', height: h * .09),
-                          ])),
-                      Expanded(
-                          flex: 4,
-                          child: Padding(
-                              padding: const EdgeInsets.all(6),
-                              child: Image.asset('assets/weapons/w${profile.weapon + 1}.png'))),
-                      Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                            Text(weaponNames[profile.weapon], style: _s(w * .075, const Color(0xFFFF8FB0))),
-                            Text('HOST', style: _s(w * .075, _gold)),
-                          ])),
-                    ]))));
-  }
-
   @override
   Widget build(BuildContext context) {
-    final columns = count <= 6 ? count : (count / 2).ceil();
     final rows = count <= 6 ? 1 : 2;
-    final w = min(360.0, (1600 - 20.0 * (columns - 1)) / columns);
-    final h = rows == 1 ? min(620.0, w * 1.8) : 370.0;
+    final columns = rows == 1 ? count : (count / 2).ceil();
+    final w = rows == 1 ? min(310.0, (1600 - 26.0 * (columns - 1)) / columns) : 232.0;
+    final h = rows == 1 ? min(520.0, w * 1.75) : 340.0;
     return _page(Stack(children: [
       Positioned(
-          left: 36,
-          top: 30,
+          left: 44,
+          top: 40,
           child: Row(children: [
-            _button(const Icon(Icons.chevron_left, color: Colors.white, size: 58), () => Navigator.pop(context)),
-            const SizedBox(width: 24),
+            _button(const Icon(Icons.chevron_left, color: Colors.white, size: 60), () => Navigator.pop(context),
+                w: 92, h: 84),
+            const SizedBox(width: 26),
             SizedBox(
                 width: 340,
-                height: 80,
+                height: 84,
                 child: _frame(
-                    cut: 16,
-                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      const Icon(Icons.ios_share, color: _cyan, size: 36),
-                      const SizedBox(width: 16),
-                      Text(code, style: _s(38)),
-                    ]))),
+                    edge: _colors[0],
+                    cut: 22,
+                    Center(child: Text(code, style: _s(40))))),
           ])),
       Positioned(
-          right: 44,
-          top: 52,
+          right: 56,
+          top: 62,
           child: Row(children: [
-            const Icon(Icons.circle, color: Color(0xFF4DFFA0), size: 22),
-            const SizedBox(width: 14),
-            Text('$mode  \u{2022}  ${bots + 1}/$count', style: _s(32)),
+            const Icon(Icons.circle, color: Color(0xFFD27BFF), size: 26),
+            const SizedBox(width: 16),
+            Text('$mode  \u{2022}  ${bots + 1}/$count', style: _s(36)),
           ])),
       Positioned.fill(
-          top: 130,
+          top: rows == 1 ? 90 : 150,
           child: Center(
               child: SizedBox(
-                  width: columns * w + 20 * (columns - 1),
-                  child: Wrap(spacing: 20, runSpacing: 20, children: [
-                    for (var i = 0; i < count; i++) _slide(i, _card(i, w, h)),
+                  width: columns * w + 26 * (columns - 1),
+                  child: Wrap(alignment: WrapAlignment.center, spacing: 26, runSpacing: 30, children: [
+                    for (var i = 0; i < count; i++) _slide(i, _card(i, w, h, rows == 1)),
                   ])))),
     ]));
   }
