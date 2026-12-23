@@ -19,7 +19,7 @@ class Profile extends ChangeNotifier {
 
   Future<void> load() async {
     final s = _s ??= await SharedPreferences.getInstance();
-    name = s.getString('p_name') ?? '';
+    name = s.getString('p_user') ?? '';
     _weapon = s.getInt('p_weapon') ?? 0;
     coins = s.getInt('p_coins') ?? 0;
     _today = s.getInt('p_today') ?? 0;
@@ -30,7 +30,7 @@ class Profile extends ChangeNotifier {
   Future<void> setName(String v) async {
     name = v;
     notifyListeners();
-    await _s?.setString('p_name', v);
+    await _s?.setString('p_user', v);
   }
 
   Future<void> pick(int i) async {
