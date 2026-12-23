@@ -88,6 +88,7 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
   Future<void> check() async {
     if (checking) return;
     checking = true;
+    final returning = asked;
     String? answer;
     try {
       answer = await const MethodChannel('ar_flutter_plugin_plus')
@@ -95,6 +96,8 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
     } catch (_) {}
     asked = true;
     checking = false;
+    // back from the store and still not installed: never leave the player stuck
+    if (returning && answer == 'installing') answer = 'none';
     if (mounted) setState(() => mode = answer ?? 'none');
   }
 

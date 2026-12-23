@@ -1,10 +1,12 @@
 import 'dart:math';
+import 'dart:typed_data';
 import 'package:camera/camera.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math_64.dart' show Vector3;
 import 'ar_test.dart';
+import 'flow.dart';
 
 // camera picture + the same drones, turned by the phone's motion sensors
 class SensorTest extends StatefulWidget {
@@ -22,6 +24,9 @@ class _SensorTestState extends State<SensorTest>
   double time = 0;
   String message = '';
   final player = Vector3(0, 0, 2.2);
+  Uint8List? previous;
+  int previousAt = 0;
+  final watch = Stopwatch()..start();
 
   @override
   void initState() {
@@ -43,9 +48,36 @@ class _SensorTestState extends State<SensorTest>
         return;
       }
       setState(() => camera = controller);
+      await controller.startImageStream(look);
     } catch (_) {
       if (mounted) setState(() => message = 'تعذر تشغيل الكاميرا');
     }
+  }
+
+  // ten times a second: did the view come closer or move away?
+  void look(CameraImage image) {
+    final now = watch.elapsedMilliseconds;
+    if (now - previousAt < 100) return;
+    final plane = image.planes.first;
+    final small = Uint8List(flowWidth * flowHeight);
+    for (var y = 0; y < flowHeight; y++) {
+      final row = (y * image.height ~/ flowHeight) * plane.bytesPerRow;
+      for (var x = 0; x < flowWidth; x++) {
+        final at = row + (x * image.width ~/ flowWidth) * (plane.bytesPerPixel ?? 1);
+        small[y * flowWidth + x] = (plane.bytes[at] +
+                plane.bytes[at + 1] +
+                plane.bytes[at + plane.bytesPerRow] +
+                plane.bytes[at + plane.bytesPerRow + 1]) ~/
+            4;
+      }
+    }
+    final before = previous;
+    if (before != null && now - previousAt < 300) {
+      final zoom = zoomBetween(before, small);
+      if (zoom != null) models?.invokeMethod('zoom', {'k': zoom});
+    }
+    previous = small;
+    previousAt = now;
   }
 
   Future<void> created(int id) async {
