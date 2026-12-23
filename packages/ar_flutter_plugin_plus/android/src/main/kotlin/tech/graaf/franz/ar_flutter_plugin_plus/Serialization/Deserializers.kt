@@ -75,19 +75,6 @@ fun deserializeMatrix4(transform: ArrayList<Double>): TransformComponents {
     qz = 0.25 * scalefactor
   }
 
-  // Apply 180-degree corrections around Y and Z: (qx,qy,qz,qw) * (0,1,0,0) * (0,0,1,0)
-  // First multiply by Y-180 (0,1,0,0)
-  var rx = qx * 0.0 + qw * 1.0 + qy * 0.0 - qz * 0.0
-  var ry = qy * 0.0 + qw * 0.0 + qz * 1.0 - qx * 0.0
-  var rz = qz * 0.0 + qw * 0.0 + qx * 0.0 - qy * 1.0
-  var rw = qw * 0.0 - qx * 1.0 - qy * 0.0 - qz * 0.0
-
-  // Then multiply by Z-180 (0,0,1,0)
-  val fx = rx * 0.0 + rw * 0.0 + ry * 1.0 - rz * 0.0
-  val fy = ry * 0.0 + rw * 0.0 + rz * 0.0 - rx * 1.0
-  val fz = rz * 0.0 + rw * 1.0 + rx * 0.0 - ry * 0.0
-  val fw = rw * 0.0 - rx * 0.0 - ry * 1.0 - rz * 0.0
-
-  val rotationArray = floatArrayOf(fx.toFloat(), fy.toFloat(), fz.toFloat(), fw.toFloat())
+  val rotationArray = floatArrayOf(qx.toFloat(), qy.toFloat(), qz.toFloat(), qw.toFloat())
   return TransformComponents(scale, position, rotationArray)
 }

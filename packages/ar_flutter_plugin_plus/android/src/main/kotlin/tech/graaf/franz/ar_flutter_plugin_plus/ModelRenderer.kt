@@ -53,6 +53,112 @@ internal class ModelRenderer {
     private val modelAssets: MutableMap<String, FilamentAsset> = mutableMapOf()
     private val pendingTransforms: MutableMap<String, FloatArray> = mutableMapOf()
 
+    // PHANTOM AR: propeller centres in model units, measured from the GLB files
+    private val hubs = mapOf(
+        "alpha" to mapOf(
+            "propeller_1" to floatArrayOf(0.2400f, 0.0595f, 0.2100f),
+            "propeller_2" to floatArrayOf(-0.2400f, 0.0595f, 0.2100f),
+            "propeller_3" to floatArrayOf(-0.2400f, 0.0595f, -0.2100f),
+            "propeller_4" to floatArrayOf(0.2400f, 0.0595f, -0.2100f)
+        ),
+        "phantom" to mapOf(
+            "propeller_1" to floatArrayOf(0.2800f, 0.0645f, 0.2300f),
+            "propeller_2" to floatArrayOf(-0.2800f, 0.0645f, 0.2300f),
+            "propeller_3" to floatArrayOf(-0.2800f, 0.0645f, -0.2300f),
+            "propeller_4" to floatArrayOf(0.2800f, 0.0645f, -0.2300f)
+        ),
+        "guardian" to mapOf(
+            "propeller_1" to floatArrayOf(-0.3700f, 0.0855f, -0.3000f),
+            "propeller_2" to floatArrayOf(-0.3700f, -0.0855f, -0.3000f),
+            "propeller_3" to floatArrayOf(-0.3700f, 0.0855f, 0.3000f),
+            "propeller_4" to floatArrayOf(-0.3700f, -0.0855f, 0.3000f),
+            "propeller_5" to floatArrayOf(0.3700f, 0.0855f, -0.3000f),
+            "propeller_6" to floatArrayOf(0.3700f, -0.0855f, -0.3000f),
+            "propeller_7" to floatArrayOf(0.3700f, 0.0855f, 0.3000f),
+            "propeller_8" to floatArrayOf(0.3700f, -0.0855f, 0.3000f)
+        )
+    )
+
+    private class Rotor(val entity: Int, val hub: FloatArray, val degreesPerSecond: Float)
+    private val rotors: MutableMap<String, List<Rotor>> = mutableMapOf()
+    private val shadowAssets: MutableMap<String, FilamentAsset> = mutableMapOf()
+    private val rotorMatrix = FloatArray(16)
+
+    private fun setUpDrone(name: String, asset: FilamentAsset, scene: Scene) {
+        val drone = hubs[name] ?: return
+        val turnSeconds = when (name) {
+            "alpha" -> 0.2f
+            "phantom" -> 0.22f
+            else -> 0.24f
+        }
+        rotors[name] = drone.mapNotNull { (part, hub) ->
+            val entity = asset.getFirstEntityByName(part)
+            // diagonal rotors turn the same way; a lower coaxial rotor turns the other way
+            val direction = if ((hub[0] * hub[2] >= 0f) == (hub[1] >= 0f)) 1f else -1f
+            if (entity == 0) null else Rotor(entity, hub, direction * 360f / turnSeconds)
+        }
+        // the see-through discs are not needed with real spinning blades
+        val discs = asset.getFirstEntityByName("blur_discs")
+        if (discs != 0) scene.removeEntity(discs)
+    }
+
+    private fun spinRotors(frameTimeNanos: Long) {
+        val transforms = engine?.transformManager ?: return
+        val seconds = frameTimeNanos / 1e9
+        rotors.values.forEach { drone ->
+            drone.forEach { rotor ->
+                val angle = ((seconds * rotor.degreesPerSecond) % 360.0).toFloat()
+                val hub = rotor.hub
+                Matrix.setIdentityM(rotorMatrix, 0)
+                Matrix.translateM(rotorMatrix, 0, hub[0], hub[1], hub[2])
+                Matrix.rotateM(rotorMatrix, 0, angle, 0f, 1f, 0f)
+                Matrix.translateM(rotorMatrix, 0, -hub[0], -hub[1], -hub[2])
+                val instance = transforms.getInstance(rotor.entity)
+                if (instance != 0) transforms.setTransform(instance, rotorMatrix)
+            }
+        }
+    }
+
+    fun loadShadow(name: String, data: ByteArray) {
+        mainHandler.post {
+            ensureEngine()
+            val assetLoader = assetLoader ?: return@post
+            val resourceLoader = resourceLoader ?: return@post
+            val scene = scene ?: return@post
+
+            val buffer = ByteBuffer.allocateDirect(data.size)
+            buffer.put(data)
+            buffer.flip()
+
+            val asset = assetLoader.createAsset(buffer) ?: return@post
+            resourceLoader.loadResources(asset)
+            asset.releaseSourceData()
+            shadowAssets[name] = asset
+            setShadowOpacity(asset, 0f)
+            scene.addEntities(asset.entities)
+        }
+    }
+
+    fun updateShadow(name: String, modelMatrix: FloatArray, opacity: Float) {
+        val matrixCopy = modelMatrix.clone()
+        mainHandler.post {
+            val asset = shadowAssets[name] ?: return@post
+            applyTransform(asset, matrixCopy)
+            setShadowOpacity(asset, opacity)
+        }
+    }
+
+    private fun setShadowOpacity(asset: FilamentAsset, opacity: Float) {
+        val renderables = engine?.renderableManager ?: return
+        asset.entities.forEach { entity ->
+            val instance = renderables.getInstance(entity)
+            if (instance != 0) {
+                renderables.getMaterialInstanceAt(instance, 0)
+                    .setParameter("baseColorFactor", 0f, 0f, 0f, opacity)
+            }
+        }
+    }
+
     fun attachTextureView(textureView: TextureView) {
         if (this.textureView === textureView) return
         this.textureView = textureView
@@ -143,6 +249,7 @@ internal class ModelRenderer {
             resourceLoader.loadResources(asset)
             asset.releaseSourceData()
             scene.addEntities(asset.entities)
+            setUpDrone(name, asset, scene)
             modelAssets[name] = asset
             pendingTransforms[name]?.let { transform ->
                 applyTransform(asset, transform)
@@ -197,6 +304,11 @@ internal class ModelRenderer {
     fun removeModel(name: String) {
         mainHandler.post {
             val scene = scene ?: return@post
+            rotors.remove(name)
+            shadowAssets.remove(name)?.let {
+                scene.removeEntities(it.entities)
+                assetLoader?.destroyAsset(it)
+            }
             val asset = modelAssets.remove(name) ?: return@post
             scene.removeEntities(asset.entities)
             assetLoader?.destroyAsset(asset)
@@ -217,6 +329,12 @@ internal class ModelRenderer {
                 assetLoader?.destroyAsset(asset)
             }
             modelAssets.clear()
+            shadowAssets.values.forEach { asset ->
+                scene?.removeEntities(asset.entities)
+                assetLoader?.destroyAsset(asset)
+            }
+            shadowAssets.clear()
+            rotors.clear()
 
             resourceLoader?.destroy()
             assetLoader?.destroy()
@@ -328,7 +446,8 @@ internal class ModelRenderer {
     private fun startRenderLoop() {
         if (choreographer != null) return
         choreographer = Choreographer.getInstance()
-        frameCallback = Choreographer.FrameCallback {
+        frameCallback = Choreographer.FrameCallback { frameTimeNanos ->
+            spinRotors(frameTimeNanos)
             renderFrame()
             choreographer?.postFrameCallback(frameCallback)
         }

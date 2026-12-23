@@ -66,8 +66,11 @@ flutter:
     - assets/models/drone_phantom.glb
     - assets/models/drone_guardian.glb
     - assets/shadows/alpha.png
+    - assets/shadows/alpha.glb
     - assets/shadows/phantom.png
+    - assets/shadows/phantom.glb
     - assets/shadows/guardian.png
+    - assets/shadows/guardian.glb
     - assets/logo.png
     - assets/robot.png
     - assets/rank.png

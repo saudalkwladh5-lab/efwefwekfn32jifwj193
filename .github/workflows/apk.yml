@@ -1,0 +1,29 @@
+name: apk
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.4
+          channel: stable
+      - name: Prepare the Android project (Android 8 and newer)
+        run: |
+          if [ ! -d android/app ]; then
+            flutter create --platforms=android --org com.hceuba .
+          fi
+          f=$(ls android/app/build.gradle android/app/build.gradle.kts 2>/dev/null | head -1)
+          sed -i -E 's/minSdk(Version)?([ ]*=[ ]*|[ ]+)[A-Za-z0-9_.]+/minSdk = 26/' "$f"
+          grep -n "minSdk = 26" "$f"
+      - run: flutter pub get
+      - run: flutter build apk --release -t lib/ar_test.dart
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phantom-apk
+          path: build/app/outputs/flutter-apk/app-release.apk

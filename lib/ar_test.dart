@@ -62,7 +62,7 @@ class _ArTestState extends State<ArTest>
     objects = o;
     anchors = a;
     s.onInitialize(showFeaturePoints: false, showPlanes: true, handleTaps: true);
-    o.onInitialize();
+    o.onInitialize(androidScaleFactor: 0.4);
     s.onPlaneOrPointTap = place;
   }
 

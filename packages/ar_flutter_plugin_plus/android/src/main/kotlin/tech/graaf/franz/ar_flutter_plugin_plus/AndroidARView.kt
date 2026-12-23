@@ -748,8 +748,13 @@ internal class AndroidARView(
                     }
                     1 -> { // localGLB
                         val glbBytes = readFlutterAssetBytes(node.uri)
+                        // ground shadow, only for models that have one
+                        val shadowBytes = runCatching {
+                            readFlutterAssetBytes("assets/shadows/${node.name}.glb")
+                        }.getOrNull()
                         glSurfaceView.queueEvent {
                             modelRenderer.loadGlb(node.name, glbBytes)
+                            shadowBytes?.let { modelRenderer.loadShadow(node.name, it) }
                         }
                     }
                     2 -> { // webGLB
@@ -865,6 +870,23 @@ internal class AndroidARView(
         }
     }
 
+    // flat on the anchor under the drone; higher drone: larger and fainter
+    private fun updateShadow(name: String, anchorMatrix: FloatArray, nodeMatrix: FloatArray) {
+        val height = nodeMatrix[13]
+        val heading = Math.toDegrees(
+            kotlin.math.atan2(nodeMatrix[8], nodeMatrix[10]).toDouble()
+        ).toFloat()
+        val grow = 0.85f + 0.3f * height
+        val local = FloatArray(16)
+        Matrix.setIdentityM(local, 0)
+        Matrix.translateM(local, 0, nodeMatrix[12], 0.003f, nodeMatrix[14])
+        Matrix.rotateM(local, 0, heading, 0f, 1f, 0f)
+        Matrix.scaleM(local, 0, grow, 1f, grow)
+        val world = FloatArray(16)
+        Matrix.multiplyMM(world, 0, anchorMatrix, 0, local, 0)
+        modelRenderer.updateShadow(name, world, (0.8f - 0.3f * height).coerceIn(0.2f, 0.75f))
+    }
+
     private fun updateModelTransforms() {
         val nodeMatrix = FloatArray(16)
         val anchorMatrix = FloatArray(16)
@@ -880,6 +902,7 @@ internal class AndroidARView(
                 if (anchor != null && anchor.trackingState != TrackingState.STOPPED) {
                     anchor.pose.toMatrix(anchorMatrix, 0)
                     Matrix.multiplyMM(modelMatrix, 0, anchorMatrix, 0, nodeMatrix, 0)
+                    updateShadow(node.name, anchorMatrix, nodeMatrix)
                 } else {
                     val fallbackAnchor = anchorTransformsByName[anchorName]
                     if (fallbackAnchor != null) {
