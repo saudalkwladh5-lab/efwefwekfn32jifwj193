@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math';
 import 'package:ar_flutter_plugin_plus/ar_flutter_plugin_plus.dart';
 import 'package:ar_flutter_plugin_plus/datatypes/config_planedetection.dart';
@@ -12,6 +11,7 @@ import 'package:ar_flutter_plugin_plus/models/ar_anchor.dart';
 import 'package:ar_flutter_plugin_plus/models/ar_hittest_result.dart';
 import 'package:ar_flutter_plugin_plus/models/ar_node.dart';
 import 'package:ar_flutter_plugin_plus/widgets/ar_view.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
@@ -38,12 +38,14 @@ class ArTest extends StatefulWidget {
   State<ArTest> createState() => _ArTestState();
 }
 
-class _ArTestState extends State<ArTest> {
+class _ArTestState extends State<ArTest>
+    with SingleTickerProviderStateMixin {
   ARSessionManager? session;
   ARObjectManager? objects;
   ARAnchorManager? anchors;
-  Timer? timer;
-  final clock = Stopwatch();
+  Ticker? ticker;
+  Duration last = Duration.zero;
+  double time = 0;
   bool busy = false;
   String message = 'وجّه الهاتف إلى الأرض ثم المسها على بعد مترين';
   final drones = [
@@ -67,18 +69,28 @@ class _ArTestState extends State<ArTest> {
   Matrix4 pose(Drone d, double t) {
     final facing = atan2(player.x, player.z);
     final p = t * d.speed + d.side * 3;
-    // drift stays under 0.3 m, so drones never reach each other
-    final side = d.side + d.roam * (sin(p * 0.83) + 0.4 * sin(p * 2.1));
-    final back = d.back + d.roam * sin(p * 0.57 + 2);
-    final y = d.height + 0.07 * sin(p * 1.9) + 0.008 * sin(t * 23 + d.side);
+    // slow single waves only: any fast term reads as shaking
+    final side = d.side + d.roam * sin(p * 0.6);
+    final back = d.back + 0.5 * d.roam * sin(p * 0.4 + 2);
+    final y = d.height + 0.04 * sin(p * 1.1);
     final x = side * cos(facing) - back * sin(facing);
     final z = -side * sin(facing) - back * cos(facing);
-    final yaw = atan2(player.x - x, player.z - z) + 0.45 * sin(p * 0.41);
+    final yaw = atan2(player.x - x, player.z - z) + 0.25 * sin(p * 0.3);
     return Matrix4.translationValues(x, y, z)
       ..multiply(Matrix4.rotationY(yaw))
-      ..multiply(Matrix4.rotationZ(-0.14 * cos(p * 0.83) * d.speed / 1.7))
-      ..multiply(Matrix4.rotationX(0.06 * cos(p * 0.57 + 2)))
+      ..multiply(Matrix4.rotationZ(-0.05 * cos(p * 0.6)))
+      ..multiply(Matrix4.rotationX(0.025 * cos(p * 0.4 + 2)))
       ..multiply(Matrix4.diagonal3Values(2.5, 2.5, 2.5));
+  }
+
+  // runs once per screen refresh; a long pause never turns into a jump
+  void animate(Duration elapsed) {
+    final dt = (elapsed - last).inMicroseconds / 1e6;
+    last = elapsed;
+    time += min(dt, 0.05);
+    for (final d in drones) {
+      d.node?.transform = pose(d, time);
+    }
   }
 
   Future<void> place(List<ARHitTestResult> hits) async {
@@ -108,13 +120,7 @@ class _ArTestState extends State<ArTest> {
       }
     }
     if (!mounted) return;
-    clock.start();
-    timer = Timer.periodic(const Duration(milliseconds: 33), (_) {
-      final t = clock.elapsedMicroseconds / 1e6;
-      for (final d in drones) {
-        d.node?.transform = pose(d, t);
-      }
-    });
+    ticker = createTicker(animate)..start();
     setState(() => message = count == 3 ? '' : 'ظهر $count من 3 درونات');
     // hide the plane overlay and stop searching for planes
     session!.onInitialize(
@@ -126,7 +132,7 @@ class _ArTestState extends State<ArTest> {
 
   @override
   void dispose() {
-    timer?.cancel();
+    ticker?.dispose();
     session?.dispose();
     super.dispose();
   }
