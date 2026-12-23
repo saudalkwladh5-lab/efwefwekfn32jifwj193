@@ -33,7 +33,7 @@ class ArFlutterPluginPlus : FlutterPlugin, MethodCallHandler, ActivityAware {
 
   override fun onMethodCall(@NonNull call: MethodCall, @NonNull result: Result) {
     if (call.method == "prepareAr") {
-      prepareAr(call.argument<Boolean>("ask") ?: true, result)
+      prepareAr(result)
     } else if (call.method == "getPlatformVersion") {
       result.success("Android ${android.os.Build.VERSION.RELEASE}")
     } else {
@@ -41,26 +41,17 @@ class ArFlutterPluginPlus : FlutterPlugin, MethodCallHandler, ActivityAware {
     }
   }
 
-  // "ar": ARCore ready, "installing": its install screen is open, "none": use the fallback
-  private fun prepareAr(ask: Boolean, result: Result) {
+  // "ar": the AR service is already installed, "none": use the fallback.
+  // Never asks to install it: some phones report support but cannot install the service.
+  private fun prepareAr(result: Result) {
     val current = activity
     if (current == null) {
       result.success("none")
       return
     }
     ArCoreApk.getInstance().checkAvailabilityAsync(current) { availability ->
-      val answer =
-          if (!availability.isSupported) {
-            "none"
-          } else {
-            try {
-              val status = ArCoreApk.getInstance().requestInstall(current, ask)
-              if (status == ArCoreApk.InstallStatus.INSTALLED) "ar" else "installing"
-            } catch (e: Exception) {
-              "none"
-            }
-          }
-      result.success(answer)
+      result.success(
+          if (availability == ArCoreApk.Availability.SUPPORTED_INSTALLED) "ar" else "none")
     }
   }
 
