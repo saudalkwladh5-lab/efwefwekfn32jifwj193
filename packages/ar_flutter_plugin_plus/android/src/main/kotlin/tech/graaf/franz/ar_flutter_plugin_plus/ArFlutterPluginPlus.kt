@@ -1,6 +1,8 @@
 package tech.graaf.franz.ar_flutter_plugin_plus
 
+import android.app.Activity
 import androidx.annotation.NonNull
+import com.google.ar.core.ArCoreApk
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.FlutterPlugin.FlutterPluginBinding
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
@@ -18,6 +20,7 @@ class ArFlutterPluginPlus : FlutterPlugin, MethodCallHandler, ActivityAware {
   /// when the Flutter Engine is detached from the Activity
   private lateinit var channel: MethodChannel
   private lateinit var flutterPluginBinding: FlutterPlugin.FlutterPluginBinding
+  private var activity: Activity? = null
 
   override fun onAttachedToEngine(
       @NonNull flutterPluginBinding: FlutterPlugin.FlutterPluginBinding
@@ -29,10 +32,35 @@ class ArFlutterPluginPlus : FlutterPlugin, MethodCallHandler, ActivityAware {
   }
 
   override fun onMethodCall(@NonNull call: MethodCall, @NonNull result: Result) {
-    if (call.method == "getPlatformVersion") {
+    if (call.method == "prepareAr") {
+      prepareAr(call.argument<Boolean>("ask") ?: true, result)
+    } else if (call.method == "getPlatformVersion") {
       result.success("Android ${android.os.Build.VERSION.RELEASE}")
     } else {
       result.notImplemented()
+    }
+  }
+
+  // "ar": ARCore ready, "installing": its install screen is open, "none": use the fallback
+  private fun prepareAr(ask: Boolean, result: Result) {
+    val current = activity
+    if (current == null) {
+      result.success("none")
+      return
+    }
+    ArCoreApk.getInstance().checkAvailabilityAsync(current) { availability ->
+      val answer =
+          if (!availability.isSupported) {
+            "none"
+          } else {
+            try {
+              val status = ArCoreApk.getInstance().requestInstall(current, ask)
+              if (status == ArCoreApk.InstallStatus.INSTALLED) "ar" else "installing"
+            } catch (e: Exception) {
+              "none"
+            }
+          }
+      result.success(answer)
     }
   }
 
@@ -49,6 +77,9 @@ class ArFlutterPluginPlus : FlutterPlugin, MethodCallHandler, ActivityAware {
   }
 
   override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+    activity = binding.activity
+    this.flutterPluginBinding.platformViewRegistry.registerViewFactory(
+        "phantom_sensor_view", SensorViewFactory(flutterPluginBinding.binaryMessenger))
     this.flutterPluginBinding.platformViewRegistry.registerViewFactory(
         "ar_flutter_plugin_plus", AndroidARViewFactory(binding.activity, flutterPluginBinding.binaryMessenger))
   }

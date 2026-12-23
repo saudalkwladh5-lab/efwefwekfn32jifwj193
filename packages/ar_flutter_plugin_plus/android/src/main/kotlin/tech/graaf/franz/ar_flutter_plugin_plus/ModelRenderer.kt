@@ -371,7 +371,7 @@ internal class ModelRenderer {
         val engine = engine ?: return
         if (swapChain != null && swapChainSurface === surface) return
         swapChain?.let { engine.destroySwapChain(it) }
-        swapChain = engine.createSwapChain(surface)
+        swapChain = engine.createSwapChain(surface, uiHelper?.swapChainFlags ?: 0L)
         swapChainSurface = surface
     }
 
@@ -425,6 +425,7 @@ internal class ModelRenderer {
     private fun ensureUiHelper() {
         if (uiHelper != null) return
         uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
+        uiHelper?.isOpaque = false
         uiHelper?.setRenderCallback(object : UiHelper.RendererCallback {
             override fun onNativeWindowChanged(surface: Surface) {
                 ensureEngine()

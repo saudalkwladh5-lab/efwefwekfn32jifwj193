@@ -11,17 +11,19 @@ import 'package:ar_flutter_plugin_plus/models/ar_anchor.dart';
 import 'package:ar_flutter_plugin_plus/models/ar_hittest_result.dart';
 import 'package:ar_flutter_plugin_plus/models/ar_node.dart';
 import 'package:ar_flutter_plugin_plus/widgets/ar_view.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
+import 'fallback.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setPreferredOrientations(
       [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-  runApp(const MaterialApp(debugShowCheckedModeBanner: false, home: ArTest()));
+  runApp(const MaterialApp(debugShowCheckedModeBanner: false, home: Gate()));
 }
 
 // side and back are metres from the touched point, as seen by the player
@@ -30,6 +32,84 @@ class Drone {
   final String file;
   final double side, back, height, speed, roam;
   ARNode? node;
+}
+
+final squad = [
+  Drone('alpha', -1.2, 0.0, 1.3, 1.7, 0.16),
+  Drone('phantom', 0.0, 0.9, 1.0, 1.1, 0.11),
+  Drone('guardian', 1.35, 0.3, 0.8, 0.65, 0.07),
+];
+
+Matrix4 pose(Drone d, double t, Vector3 player) {
+  final facing = atan2(player.x, player.z);
+  final p = t * d.speed + d.side * 3;
+  // slow single waves only: any fast term reads as shaking
+  final side = d.side + d.roam * sin(p * 0.6);
+  final back = d.back + 0.5 * d.roam * sin(p * 0.4 + 2);
+  final y = d.height + 0.04 * sin(p * 1.1);
+  final x = side * cos(facing) - back * sin(facing);
+  final z = -side * sin(facing) - back * cos(facing);
+  final yaw = atan2(player.x - x, player.z - z) + 0.25 * sin(p * 0.3);
+  return Matrix4.translationValues(x, y, z)
+    ..multiply(Matrix4.rotationY(yaw))
+    ..multiply(Matrix4.rotationZ(-0.05 * cos(p * 0.6)))
+    ..multiply(Matrix4.rotationX(0.025 * cos(p * 0.4 + 2)))
+    ..multiply(Matrix4.diagonal3Values(2.5, 2.5, 2.5));
+}
+
+// Android phones without ARCore get the camera and motion sensor version
+class Gate extends StatefulWidget {
+  const Gate({super.key});
+  @override
+  State<Gate> createState() => _GateState();
+}
+
+class _GateState extends State<Gate> with WidgetsBindingObserver {
+  String? mode;
+  bool checking = false, asked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      check();
+    } else {
+      mode = 'ar';
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // back from the Google Play install screen
+    if (state == AppLifecycleState.resumed && mode == 'installing') check();
+  }
+
+  Future<void> check() async {
+    if (checking) return;
+    checking = true;
+    String? answer;
+    try {
+      answer = await const MethodChannel('ar_flutter_plugin_plus')
+          .invokeMethod<String>('prepareAr', {'ask': !asked});
+    } catch (_) {}
+    asked = true;
+    checking = false;
+    if (mounted) setState(() => mode = answer ?? 'none');
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => switch (mode) {
+        'ar' => const ArTest(),
+        'none' => const SensorTest(),
+        _ => const Scaffold(body: Center(child: CircularProgressIndicator())),
+      };
 }
 
 class ArTest extends StatefulWidget {
@@ -48,11 +128,7 @@ class _ArTestState extends State<ArTest>
   double time = 0;
   bool busy = false;
   String message = 'وجّه الهاتف إلى الأرض ثم المسها على بعد مترين';
-  final drones = [
-    Drone('alpha', -1.2, 0.0, 1.3, 1.7, 0.16),
-    Drone('phantom', 0.0, 0.9, 1.0, 1.1, 0.11),
-    Drone('guardian', 1.35, 0.3, 0.8, 0.65, 0.07),
-  ];
+  final drones = squad;
   // touched point and player direction, in anchor coordinates
   Vector3 player = Vector3(0, 0, 2);
 
@@ -66,30 +142,13 @@ class _ArTestState extends State<ArTest>
     s.onPlaneOrPointTap = place;
   }
 
-  Matrix4 pose(Drone d, double t) {
-    final facing = atan2(player.x, player.z);
-    final p = t * d.speed + d.side * 3;
-    // slow single waves only: any fast term reads as shaking
-    final side = d.side + d.roam * sin(p * 0.6);
-    final back = d.back + 0.5 * d.roam * sin(p * 0.4 + 2);
-    final y = d.height + 0.04 * sin(p * 1.1);
-    final x = side * cos(facing) - back * sin(facing);
-    final z = -side * sin(facing) - back * cos(facing);
-    final yaw = atan2(player.x - x, player.z - z) + 0.25 * sin(p * 0.3);
-    return Matrix4.translationValues(x, y, z)
-      ..multiply(Matrix4.rotationY(yaw))
-      ..multiply(Matrix4.rotationZ(-0.05 * cos(p * 0.6)))
-      ..multiply(Matrix4.rotationX(0.025 * cos(p * 0.4 + 2)))
-      ..multiply(Matrix4.diagonal3Values(2.5, 2.5, 2.5));
-  }
-
   // runs once per screen refresh; a long pause never turns into a jump
   void animate(Duration elapsed) {
     final dt = (elapsed - last).inMicroseconds / 1e6;
     last = elapsed;
     time += min(dt, 0.05);
     for (final d in drones) {
-      d.node?.transform = pose(d, time);
+      d.node?.transform = pose(d, time, player);
     }
   }
 
@@ -113,7 +172,7 @@ class _ArTestState extends State<ArTest>
           name: d.file,
           type: NodeType.localGLB,
           uri: 'assets/models/drone_${d.file}.glb',
-          transformation: pose(d, 0));
+          transformation: pose(d, 0, player));
       if (await objects!.addNode(node, planeAnchor: anchor) ?? false) {
         d.node = node;
         count++;
