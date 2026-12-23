@@ -72,6 +72,7 @@ flutter:
     - assets/shadows/guardian.png
     - assets/shadows/guardian.glb
     - assets/logo.png
+    - assets/menu.jpg
     - assets/robot.png
     - assets/rank.png
 

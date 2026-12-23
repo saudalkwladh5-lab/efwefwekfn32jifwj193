@@ -19,13 +19,29 @@ import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
 import 'aim.dart';
 import 'fallback.dart';
+import 'menu.dart';
+import 'progress.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setPreferredOrientations(
       [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-  runApp(const MaterialApp(debugShowCheckedModeBanner: false, home: Gate()));
+  await progress.load();
+  runApp(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(brightness: Brightness.dark),
+      home: Home(
+          solo: (context) => Stack(children: [
+                const Gate(),
+                Positioned(
+                    top: 12,
+                    left: 12,
+                    child: SafeArea(
+                        child: IconButton.filled(
+                            onPressed: () => Navigator.pop(context),
+                            icon: const Icon(Icons.close)))),
+              ]))));
 }
 
 // side and back are metres from the touched point, as seen by the player
