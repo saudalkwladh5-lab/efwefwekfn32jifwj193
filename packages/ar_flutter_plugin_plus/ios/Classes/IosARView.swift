@@ -43,6 +43,13 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
     private var lightIntensityMultiplier: CGFloat = 1.0
     // moving nodes, so they are not searched for on every frame
     private var movingNodes: [String: SCNNode] = [:]
+    // temporary stutter meter
+    private let meter = UILabel(frame: CGRect(x: 60, y: 6, width: 440, height: 30))
+    private var lastFrame: TimeInterval = 0
+    private var worstFrame: TimeInterval = 0
+    private var slowFrames = 0
+    private var meterRefreshed: TimeInterval = 0
+    private var meterRestart = true
     private static var cachedReferenceImages: [String: Set<ARReferenceImage>] = [:]
 
     init(
@@ -56,6 +63,8 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
         
         // Enable automatic lighting for better model visibility
         self.sceneView.autoenablesDefaultLighting = true
+        // temporary: frame rate bar, to measure the stutter
+        self.sceneView.showsStatistics = true
         self.sceneView.automaticallyUpdatesLighting = true
         
         self.sessionManagerChannel = FlutterMethodChannel(name: "arsession_\(viewId)", binaryMessenger: messenger)
@@ -72,6 +81,14 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
         self.sessionManagerChannel.setMethodCallHandler(self.onSessionMethodCalled)
         self.objectManagerChannel.setMethodCallHandler(self.onObjectMethodCalled)
         self.anchorManagerChannel.setMethodCallHandler(self.onAnchorMethodCalled)
+
+        meter.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        meter.textColor = .white
+        meter.backgroundColor = UIColor.black.withAlphaComponent(0.6)
+        meter.textAlignment = .center
+        meter.isUserInteractionEnabled = true
+        meter.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(toggleReflections)))
+        self.sceneView.addSubview(meter)
     }
 
     private func applyLightIntensityMultiplier(_ multiplier: NSNumber?) {
@@ -272,8 +289,7 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
     func initializeARView(arguments: Dictionary<String,Any>, result: FlutterResult){
         // Set plane detection configuration
         self.configuration = ARWorldTrackingConfiguration()
-        // live reflection maps caused stutter when moving close to the drones
-        self.configuration.environmentTexturing = .none
+        self.configuration.environmentTexturing = .automatic
         if let planeDetectionConfig = arguments["planeDetectionConfig"] as? Int {
             switch planeDetectionConfig {
                 case 1: 
@@ -643,6 +659,50 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
         node?.transform = deserializeMatrix4(transform)
     }
 
+    // frame time, measured between two rendered frames
+    func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
+        if meterRestart {
+            meterRestart = false
+            lastFrame = 0
+            worstFrame = 0
+            slowFrames = 0
+        }
+        if lastFrame > 0 {
+            let frame = time - lastFrame
+            worstFrame = max(worstFrame, frame)
+            if frame > 0.025 { slowFrames += 1 }
+        }
+        lastFrame = time
+        if time - meterRefreshed < 0.5 { return }
+        meterRefreshed = time
+        let worst = Int(worstFrame * 1000)
+        let slow = slowFrames
+        DispatchQueue.main.async {
+            let reflections = self.configuration?.environmentTexturing == .automatic ? "ON" : "OFF"
+            let heat = ProcessInfo.processInfo.thermalState.rawValue
+            self.meter.text = "worst \(worst)ms | slow \(slow) | \(self.memoryMB())MB | heat \(heat) | refl \(reflections)"
+        }
+    }
+
+    private func memoryMB() -> Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let status = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return status == KERN_SUCCESS ? Int(info.phys_footprint / 1_048_576) : 0
+    }
+
+    // tapping the meter compares with and without ARKit's live reflection maps
+    @objc func toggleReflections() {
+        guard let configuration = self.configuration else { return }
+        configuration.environmentTexturing = configuration.environmentTexturing == .automatic ? .none : .automatic
+        sceneView.session.run(configuration)
+        meterRestart = true
+    }
+    
     @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
         guard let sceneView = recognizer.view as? ARSCNView else {
             return
