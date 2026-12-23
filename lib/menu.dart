@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'progress.dart';
+import 'menu_live.dart';
 
 const _gold = Color(0xFFFFB62E), _teal = Color(0xFF27D9C3), _blue = Color(0xFF1E9BFF);
 
@@ -134,6 +135,7 @@ class Home extends StatelessWidget {
                             listenable: progress,
                             builder: (_, __) => Stack(children: [
                                   Image.asset('assets/menu.jpg'),
+ const Positioned.fill(child: MenuLive()),
                                   value(1430, 42, 1474, 82, const Color(0xFF091E43), Text('${progress.rank + 1}', style: _t(32))),
                                   value(1190, 810, 1446, 877, const Color(0xFF182748), SizedBox(width: 250, child: Column(children: [
                                     Text('Level ${progress.rank + 1}  •  ${progress.xp} XP', style: _t(22)),

@@ -1,4 +1,4 @@
-﻿name: laser_tag
+name: laser_tag
 description: "A new Flutter project."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
@@ -73,6 +73,7 @@ flutter:
     - assets/shadows/guardian.glb
     - assets/logo.png
     - assets/menu.jpg
+    - assets/menu/
     - assets/robot.png
     - assets/rank.png
 
