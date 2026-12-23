@@ -182,7 +182,7 @@ class ArModelBuilder: NSObject {
         rotor.addChildNode(blades)
         // diagonal rotors turn the same way; a lower coaxial rotor turns the other way
         let direction: CGFloat = (hub.x * hub.z >= 0) == (hub.y >= 0) ? 1 : -1
-        let turn: TimeInterval = drone == "alpha" ? 0.6 : (drone == "phantom" ? 0.66 : 0.72)
+        let turn: TimeInterval = drone == "alpha" ? 0.2 : (drone == "phantom" ? 0.22 : 0.24)
         rotor.runAction(.repeatForever(.rotateBy(x: 0, y: direction * 2 * CGFloat.pi, z: 0, duration: turn)))
 
         let holder = SCNNode()
