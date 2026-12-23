@@ -133,7 +133,7 @@ private class SensorView(
 
         val height = node[13]
         val heading = Math.toDegrees(atan2(node[8], node[10]).toDouble()).toFloat()
-        val grow = 0.85f + 0.3f * height
+        val grow = 0.6f * (0.85f + 0.3f * height)
         val shadow = FloatArray(16)
         Matrix.translateM(shadow, 0, ground, 0, node[12], 0.003f, node[14])
         Matrix.rotateM(shadow, 0, heading, 0f, 1f, 0f)

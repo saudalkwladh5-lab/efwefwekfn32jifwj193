@@ -876,7 +876,7 @@ internal class AndroidARView(
         val heading = Math.toDegrees(
             kotlin.math.atan2(nodeMatrix[8], nodeMatrix[10]).toDouble()
         ).toFloat()
-        val grow = 0.85f + 0.3f * height
+        val grow = 0.6f * (0.85f + 0.3f * height)
         val local = FloatArray(16)
         Matrix.setIdentityM(local, 0)
         Matrix.translateM(local, 0, nodeMatrix[12], 0.003f, nodeMatrix[14])

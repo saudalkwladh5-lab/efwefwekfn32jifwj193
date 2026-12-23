@@ -30,33 +30,41 @@ Future<void> main() async {
 
 // side and back are metres from the touched point, as seen by the player
 class Drone {
-  Drone(this.file, this.side, this.back, this.height, this.speed, this.roam);
+  Drone(this.file, this.side, this.back, this.height, this.speed, this.roam,
+      this.beat, this.seed);
   final String file;
-  final double side, back, height, speed, roam;
+  final double side, back, height, speed, roam, beat, seed;
   ARNode? node;
 }
 
 final squad = [
-  Drone('alpha', -1.2, 0.0, 1.3, 1.7, 0.16),
-  Drone('phantom', 0.0, 0.9, 1.0, 1.1, 0.11),
-  Drone('guardian', 1.35, 0.3, 0.8, 0.65, 0.07),
+  Drone('alpha', -1.2, 0.0, 1.3, 1.7, 0.16, 2.3, 0.4),
+  Drone('phantom', 0.0, 0.9, 1.0, 1.1, 0.11, 1.5, 2.9),
+  Drone('guardian', 1.35, 0.3, 0.8, 0.65, 0.07, 0.9, 5.1),
 ];
+
+// two slow waves that never line up: uneven, but never shaky
+double drift(double t, double seed) =>
+    0.65 * sin(t + seed) + 0.35 * sin(t * 1.618 + seed * 2.3);
 
 Matrix4 pose(Drone d, double t, Vector3 player) {
   final facing = atan2(player.x, player.z);
   final p = t * d.speed + d.side * 3;
-  // slow single waves only: any fast term reads as shaking
-  final side = d.side + d.roam * sin(p * 0.6);
-  final back = d.back + 0.5 * d.roam * sin(p * 0.4 + 2);
-  final y = d.height + 0.04 * sin(p * 1.1);
+  // each drone keeps its own uneven rhythm
+  final w = t * d.beat;
+  double wobble(double rate, double shift) =>
+      d.roam * drift(w * rate, d.seed + shift);
+  final side = d.side + d.roam * sin(p * 0.6) + 0.5 * wobble(0.9, 0);
+  final back = d.back + 0.5 * d.roam * sin(p * 0.4 + 2) + 0.4 * wobble(0.7, 2);
+  final y = d.height + 0.04 * sin(p * 1.1) + 0.5 * wobble(1, 4);
   final x = side * cos(facing) - back * sin(facing);
   final z = -side * sin(facing) - back * cos(facing);
   final yaw = atan2(player.x - x, player.z - z) + 0.25 * sin(p * 0.3);
   return Matrix4.translationValues(x, y, z)
     ..multiply(Matrix4.rotationY(yaw))
-    ..multiply(Matrix4.rotationZ(-0.05 * cos(p * 0.6)))
-    ..multiply(Matrix4.rotationX(0.025 * cos(p * 0.4 + 2)))
-    ..multiply(Matrix4.diagonal3Values(2.5, 2.5, 2.5));
+    ..multiply(Matrix4.rotationZ(-0.05 * cos(p * 0.6) + 0.6 * wobble(1.1, 1)))
+    ..multiply(Matrix4.rotationX(0.025 * cos(p * 0.4 + 2) + 0.4 * wobble(0.8, 3)))
+    ..multiply(Matrix4.diagonal3Values(1.5, 1.5, 1.5));
 }
 
 // Android phones without ARCore get the camera and motion sensor version

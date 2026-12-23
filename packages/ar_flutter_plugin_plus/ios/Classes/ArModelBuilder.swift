@@ -194,7 +194,7 @@ class ArModelBuilder: NSObject {
     // The shadow is a sibling of the drone, lying on the anchor (the ground)
     private func addShadow(to drone: SCNNode, named name: String) {
         // width in metres of each shadow image
-        let sizes: [String: CGFloat] = ["alpha": 1.03, "phantom": 1.068, "guardian": 1.212]
+        let sizes: [String: CGFloat] = ["alpha": 0.618, "phantom": 0.641, "guardian": 0.727]
         let key = FlutterDartProject.lookupKey(forAsset: "assets/shadows/\(name).png")
         guard let size = sizes[name],
               let path = resolveFlutterAssetPath(key),

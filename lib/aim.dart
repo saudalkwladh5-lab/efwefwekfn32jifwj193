@@ -5,8 +5,8 @@ import 'package:vector_math/vector_math_64.dart' show Vector3;
 import 'crosshair.dart';
 
 // half width and half height, in metres, that count as pointing at a drone
-const aimSizes = {'alpha': (0.20, 0.10)};
-const aimSize = (0.27, 0.15);
+const aimSizes = {'alpha': (0.12, 0.06)};
+const aimSize = (0.162, 0.09);
 // half of what the screen shows, in radians: outside this a drone gets an arrow
 const viewX = 0.52, viewY = 0.30;
 
@@ -34,8 +34,8 @@ String? pickTarget(Vector3 eye, Vector3 forward, Map<String, Vector3> drones,
     x *= cos(atan2(forward.y, sqrt(forward.x * forward.x + forward.z * forward.z)));
     final (w, h) = aimSizes[name] ?? aimSize;
     final grow = name == current ? 1.15 : 1.0;
-    final wide = max(atan(w / distance), 0.035) * grow;
-    final tall = max(atan(h / distance), 0.025) * grow;
+    final wide = max(atan(w / distance), 0.021) * grow;
+    final tall = max(atan(h / distance), 0.015) * grow;
     final off = sqrt(x * x / (wide * wide) + y * y / (tall * tall));
     if (off < bestOff) {
       bestOff = off;
@@ -94,20 +94,21 @@ class Arrows extends CustomPainter {
     ..color = Color(color);
 
   // see-through strokes give the glow without any blur
-  static final glow = line(0x55FFFFFF, 12),
+  static final glow = line(0x55FF1F1F, 12),
       edge = line(0xAA000000, 2),
-      ring = line(0xAAFFFFFF, 3),
-      fill = Paint()..color = const Color(0xFFFFFFFF);
+      ring = line(0xCCFF1F1F, 3),
+      fill = Paint()..color = const Color(0xFFFF1F1F);
 
   @override
   void paint(Canvas canvas, Size size) {
     for (final a in arrows.value) {
-      final x = a.dx * (size.width / 2 - 50);
-      final y = a.dy * (size.height / 2 - 50);
+      final x = a.dx * (size.width / 2 - 36);
+      final y = a.dy * (size.height / 2 - 36);
       canvas.save();
       canvas.translate(size.width / 2 + x, size.height / 2 + y);
       // point the way to turn the phone
       canvas.rotate(atan2(a.dy * viewY, a.dx * viewX));
+      canvas.scale(0.6);
       for (final r in const [72.0, 92.0]) {
         canvas.drawArc(Rect.fromCircle(center: const Offset(40, 0), radius: r),
             pi - 0.55, 1.1, false, ring);
