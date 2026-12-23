@@ -120,7 +120,7 @@ class ArModelBuilder: NSObject {
             print("iOS ModelBuilder: GLB scene loaded with \(scene.rootNode.childNodes.count) root children")
 
             for child in scene.rootNode.childNodes {
-                node.addChildNode(makeGLBPart(child, turn: ["alpha": 0.25, "phantom": 0.3][name] ?? 0.36))
+                node.addChildNode(makeGLBPart(child, drone: name))
             }
 
             node.name = name
@@ -137,18 +137,44 @@ class ArModelBuilder: NSObject {
         }
     }
 
+    // centre of each propeller in model units, measured from the GLB files
+    private let hubs: [String: [String: SCNVector3]] = [
+        "alpha": [
+            "propeller_1": SCNVector3(0.2400, 0.0595, 0.2100),
+            "propeller_2": SCNVector3(-0.2400, 0.0595, 0.2100),
+            "propeller_3": SCNVector3(-0.2400, 0.0595, -0.2100),
+            "propeller_4": SCNVector3(0.2400, 0.0595, -0.2100)
+        ],
+        "phantom": [
+            "propeller_1": SCNVector3(0.2800, 0.0645, 0.2300),
+            "propeller_2": SCNVector3(-0.2800, 0.0645, 0.2300),
+            "propeller_3": SCNVector3(-0.2800, 0.0645, -0.2300),
+            "propeller_4": SCNVector3(0.2800, 0.0645, -0.2300)
+        ],
+        "guardian": [
+            "propeller_1": SCNVector3(-0.3700, 0.0855, -0.3000),
+            "propeller_2": SCNVector3(-0.3700, -0.0855, -0.3000),
+            "propeller_3": SCNVector3(-0.3700, 0.0855, 0.3000),
+            "propeller_4": SCNVector3(-0.3700, -0.0855, 0.3000),
+            "propeller_5": SCNVector3(0.3700, 0.0855, -0.3000),
+            "propeller_6": SCNVector3(0.3700, -0.0855, -0.3000),
+            "propeller_7": SCNVector3(0.3700, 0.0855, 0.3000),
+            "propeller_8": SCNVector3(0.3700, -0.0855, 0.3000)
+        ]
+    ]
+
     // PHANTOM AR: spinning rotors and ground shadows, both run by SceneKit
     // Parts named propeller_* spin around their own centre; the rest load as before
-    private func makeGLBPart(_ child: SCNNode, turn: TimeInterval) -> SCNNode {
+    private func makeGLBPart(_ child: SCNNode, drone: String) -> SCNNode {
         let scale = SCNVector3(iosModelScaleFactor, iosModelScaleFactor, iosModelScaleFactor)
-        guard let partName = child.name, partName.hasPrefix("propeller_") else {
+        guard let partName = child.name, let hub = hubs[drone]?[partName] else {
             child.scale = scale
+            // the see-through discs are not needed with real spinning blades
+            child.isHidden = child.name == "blur_discs"
             return child.flattenedClone()
         }
         child.scale = SCNVector3(1, 1, 1)
         let blades = child.flattenedClone()
-        let (low, high) = blades.boundingBox
-        let hub = SCNVector3((low.x + high.x) / 2, (low.y + high.y) / 2, (low.z + high.z) / 2)
         blades.position = SCNVector3(-hub.x, -hub.y, -hub.z)
 
         let rotor = SCNNode()
@@ -156,6 +182,7 @@ class ArModelBuilder: NSObject {
         rotor.addChildNode(blades)
         // diagonal rotors turn the same way; a lower coaxial rotor turns the other way
         let direction: CGFloat = (hub.x * hub.z >= 0) == (hub.y >= 0) ? 1 : -1
+        let turn: TimeInterval = drone == "alpha" ? 0.6 : (drone == "phantom" ? 0.66 : 0.72)
         rotor.runAction(.repeatForever(.rotateBy(x: 0, y: direction * 2 * CGFloat.pi, z: 0, duration: turn)))
 
         let holder = SCNNode()

@@ -54,6 +54,8 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
         
         // Enable automatic lighting for better model visibility
         self.sceneView.autoenablesDefaultLighting = true
+        // temporary: frame rate bar, to measure the stutter
+        self.sceneView.showsStatistics = true
         self.sceneView.automaticallyUpdatesLighting = true
         
         self.sessionManagerChannel = FlutterMethodChannel(name: "arsession_\(viewId)", binaryMessenger: messenger)
