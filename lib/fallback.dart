@@ -29,7 +29,7 @@ class _SensorTestState extends State<SensorTest>
   Uint8List? previous;
   int previousAt = 0;
   final watch = Stopwatch()..start();
-  final target = ValueNotifier<String?>(null);
+  final sight = Aim();
   Timer? aiming;
 
   @override
@@ -99,11 +99,10 @@ class _SensorTestState extends State<SensorTest>
   Future<void> aim() async {
     final v = await models?.invokeMethod<Float64List>('aim', {'name': ''});
     if (!mounted || v == null) return;
-    target.value = pickTarget(
+    sight.update(
         Vector3(v[0], v[1], v[2]),
         Vector3(v[3], v[4], v[5]),
-        {for (final d in squad) d.file: pose(d, time, player).getTranslation()},
-        target.value);
+        {for (final d in squad) d.file: pose(d, time, player).getTranslation()});
   }
 
   void animate(Duration elapsed) {
@@ -120,7 +119,7 @@ class _SensorTestState extends State<SensorTest>
   void dispose() {
     ticker?.dispose();
     aiming?.cancel();
-    target.dispose();
+    sight.dispose();
     camera?.dispose();
     super.dispose();
   }
@@ -143,7 +142,7 @@ class _SensorTestState extends State<SensorTest>
                 viewType: 'phantom_sensor_view',
                 onPlatformViewCreated: created),
           ],
-          if (preview != null) AimOverlay(target),
+          if (preview != null) AimOverlay(sight),
           if (message.isNotEmpty)
             Center(
                 child: Text(message,

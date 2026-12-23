@@ -136,7 +136,7 @@ class _ArTestState extends State<ArTest>
   final drones = squad;
   // touched point and player direction, in anchor coordinates
   Vector3 player = Vector3(0, 0, 2);
-  final target = ValueNotifier<String?>(null);
+  final sight = Aim();
   Matrix4? fromWorld;
   Timer? aiming;
   bool looking = false;
@@ -170,7 +170,7 @@ class _ArTestState extends State<ArTest>
     if (!mounted || camera == null) return;
     final view = fromWorld!.multiplied(camera);
     final m = view.storage;
-    target.value = pickTarget(
+    sight.update(
         view.getTranslation(),
         // the camera looks along its own -Z axis
         Vector3(-m[8], -m[9], -m[10]),
@@ -178,8 +178,7 @@ class _ArTestState extends State<ArTest>
           for (final d in drones)
             if (d.node != null)
               d.file: pose(d, time, player).getTranslation()
-        },
-        target.value);
+        });
   }
 
   Future<void> place(List<ARHitTestResult> hits) async {
@@ -225,7 +224,7 @@ class _ArTestState extends State<ArTest>
   void dispose() {
     ticker?.dispose();
     aiming?.cancel();
-    target.dispose();
+    sight.dispose();
     session?.dispose();
     super.dispose();
   }
@@ -236,7 +235,7 @@ class _ArTestState extends State<ArTest>
         ARView(
             onARViewCreated: created,
             planeDetectionConfig: PlaneDetectionConfig.horizontal),
-        Positioned.fill(child: AimOverlay(target)),
+        Positioned.fill(child: AimOverlay(sight)),
         if (message.isNotEmpty)
           SafeArea(
               child: Container(
