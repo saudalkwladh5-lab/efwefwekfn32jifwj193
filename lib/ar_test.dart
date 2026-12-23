@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:ar_flutter_plugin_plus/ar_flutter_plugin_plus.dart';
 import 'package:ar_flutter_plugin_plus/datatypes/config_planedetection.dart';
@@ -16,6 +17,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
+import 'aim.dart';
 import 'fallback.dart';
 
 Future<void> main() async {
@@ -134,6 +136,10 @@ class _ArTestState extends State<ArTest>
   final drones = squad;
   // touched point and player direction, in anchor coordinates
   Vector3 player = Vector3(0, 0, 2);
+  final target = ValueNotifier<String?>(null);
+  Matrix4? fromWorld;
+  Timer? aiming;
+  bool looking = false;
 
   void created(ARSessionManager s, ARObjectManager o, ARAnchorManager a,
       ARLocationManager l) {
@@ -153,6 +159,27 @@ class _ArTestState extends State<ArTest>
     for (final d in drones) {
       d.node?.transform = pose(d, time, player);
     }
+  }
+
+  // ten times a second is enough to aim, and far cheaper than every frame
+  Future<void> aim() async {
+    if (looking) return;
+    looking = true;
+    final camera = await session?.getCameraPose();
+    looking = false;
+    if (!mounted || camera == null) return;
+    final view = fromWorld!.multiplied(camera);
+    final m = view.storage;
+    target.value = pickTarget(
+        view.getTranslation(),
+        // the camera looks along its own -Z axis
+        Vector3(-m[8], -m[9], -m[10]),
+        {
+          for (final d in drones)
+            if (d.node != null)
+              d.file: pose(d, time, player).getTranslation()
+        },
+        target.value);
   }
 
   Future<void> place(List<ARHitTestResult> hits) async {
@@ -183,6 +210,8 @@ class _ArTestState extends State<ArTest>
     }
     if (!mounted) return;
     ticker = createTicker(animate)..start();
+    fromWorld = Matrix4.inverted(world);
+    aiming = Timer.periodic(const Duration(milliseconds: 100), (_) => aim());
     setState(() => message = count == 3 ? '' : 'ظهر $count من 3 درونات');
     // hide the plane overlay and stop searching for planes
     session!.onInitialize(
@@ -195,6 +224,8 @@ class _ArTestState extends State<ArTest>
   @override
   void dispose() {
     ticker?.dispose();
+    aiming?.cancel();
+    target.dispose();
     session?.dispose();
     super.dispose();
   }
@@ -205,6 +236,7 @@ class _ArTestState extends State<ArTest>
         ARView(
             onARViewCreated: created,
             planeDetectionConfig: PlaneDetectionConfig.horizontal),
+        Positioned.fill(child: AimOverlay(target)),
         if (message.isNotEmpty)
           SafeArea(
               child: Container(

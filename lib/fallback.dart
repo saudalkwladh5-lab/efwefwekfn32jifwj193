@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:camera/camera.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math_64.dart' show Vector3;
+import 'aim.dart';
 import 'ar_test.dart';
 import 'flow.dart';
 
@@ -27,6 +29,8 @@ class _SensorTestState extends State<SensorTest>
   Uint8List? previous;
   int previousAt = 0;
   final watch = Stopwatch()..start();
+  final target = ValueNotifier<String?>(null);
+  Timer? aiming;
 
   @override
   void initState() {
@@ -89,6 +93,17 @@ class _SensorTestState extends State<SensorTest>
     if (!mounted) return;
     models = channel;
     ticker = createTicker(animate)..start();
+    aiming = Timer.periodic(const Duration(milliseconds: 100), (_) => aim());
+  }
+
+  Future<void> aim() async {
+    final v = await models?.invokeMethod<Float64List>('aim', {'name': ''});
+    if (!mounted || v == null) return;
+    target.value = pickTarget(
+        Vector3(v[0], v[1], v[2]),
+        Vector3(v[3], v[4], v[5]),
+        {for (final d in squad) d.file: pose(d, time, player).getTranslation()},
+        target.value);
   }
 
   void animate(Duration elapsed) {
@@ -104,6 +119,8 @@ class _SensorTestState extends State<SensorTest>
   @override
   void dispose() {
     ticker?.dispose();
+    aiming?.cancel();
+    target.dispose();
     camera?.dispose();
     super.dispose();
   }
@@ -126,6 +143,7 @@ class _SensorTestState extends State<SensorTest>
                 viewType: 'phantom_sensor_view',
                 onPlatformViewCreated: created),
           ],
+          if (preview != null) AimOverlay(target),
           if (message.isNotEmpty)
             Center(
                 child: Text(message,

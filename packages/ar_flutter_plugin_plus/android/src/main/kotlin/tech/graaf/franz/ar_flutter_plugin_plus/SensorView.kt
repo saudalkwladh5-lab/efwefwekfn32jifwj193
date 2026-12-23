@@ -104,6 +104,15 @@ private class SensorView(
                     call.argument<DoubleArray>("m")?.let { move(name, it) }
                     result.success(null)
                 }
+                // where the phone is and where it points, measured like the drones
+                "aim" -> result.success(
+                    doubleArrayOf(
+                        x.toDouble(), 1.4, z + 2.2,
+                        -cameraToWorld[8].toDouble(),
+                        -cameraToWorld[9].toDouble(),
+                        -cameraToWorld[10].toDouble()
+                    )
+                )
                 else -> result.notImplemented()
             }
         }
