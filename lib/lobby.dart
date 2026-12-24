@@ -1,3 +1,4 @@
+import 'match.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:audioplayers/audioplayers.dart';
@@ -813,6 +814,25 @@ class _Lobby extends StatelessWidget {
     final h = rows == 1 ? w * 504 / 322 : 200.0 * 504 / 322;
     return _page(Stack(children: [
       const Positioned.fill(child: _Ambient()),
+      // temporary: try the match alone, remove before publishing
+      Positioned(
+          left: 1010,
+          bottom: rows == 1 ? 26 : 4,
+          width: 300,
+          height: rows == 1 ? 88 : 60,
+          child: GestureDetector(
+              onTap: () => Navigator.push(
+                  context, MaterialPageRoute<void>(builder: (_) => const TestMatch())),
+              child: Container(
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                      color: const Color(0xEE0B6B45),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: const Color(0xFF2DFFB0), width: 3)),
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(tr('دخول تجريبي', 'TEST ALONE'), style: _s(rows == 1 ? 40 : 30)))))),
       Positioned(
           left: 686,
           bottom: rows == 1 ? 26 : 4,
