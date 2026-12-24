@@ -9,6 +9,7 @@ import 'package:vector_math/vector_math_64.dart' show Vector3;
 import 'aim.dart';
 import 'ar_test.dart';
 import 'flow.dart';
+import 'settings.dart';
 
 // camera picture + the same drones, turned by the phone's motion sensors
 class SensorTest extends StatefulWidget {
@@ -54,7 +55,7 @@ class _SensorTestState extends State<SensorTest>
       setState(() => camera = controller);
       await controller.startImageStream(look);
     } catch (_) {
-      if (mounted) setState(() => message = 'تعذر تشغيل الكاميرا');
+      if (mounted) setState(() => message = tr('تعذر تشغيل الكاميرا', 'Could not start the camera'));
     }
   }
 

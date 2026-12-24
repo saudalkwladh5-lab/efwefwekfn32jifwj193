@@ -3,6 +3,7 @@ import 'progress.dart';
 import 'menu_live.dart';
 import 'lobby.dart';
 import 'settings.dart';
+import 'music.dart';
 
 const _gold = Color(0xFFFFB62E), _teal = Color(0xFF27D9C3), _blue = Color(0xFF1E9BFF);
 
@@ -17,9 +18,15 @@ void _say(BuildContext c, String title, Widget body) => showDialog<void>(
         backgroundColor: const Color(0xFF0E2046),
         title: Text(title, style: _t(22)),
         content: SingleChildScrollView(child: DefaultTextStyle(style: _t(16), child: body)),
-        actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('إغلاق'))]));
+        actions: [TextButton(onPressed: () => Navigator.pop(d), child: Text(tr('إغلاق', 'Close')))]));
 
-void _soon(BuildContext c, String title) => _say(c, title, const Text('قريباً'));
+void _soon(BuildContext c, String title) => _say(c, title, Text(tr('قريباً', 'Coming soon')));
+
+const _medalEn = ['First match', 'First win', 'With friends', '10 wins', '50 matches', 'Pro', 'PHANTOM'];
+const _needEn = ['Finish a match', 'Win a match', 'Play a match with friends', 'Win 10 times',
+  'Finish 50 matches', 'Win 50 times', 'Reach Phantom rank'];
+// rank names are stored as "Arabic English"
+String _rank(int i) => tr(rankNames[i].split(' ').first, rankNames[i].split(' ').last);
 
 // still picture of a blue city: painted once, costs nothing per frame
 class _City extends CustomPainter {
@@ -56,7 +63,7 @@ class _Screen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget nav(String name, IconData icon, VoidCallback tap) => GestureDetector(
+    Widget nav(String name, String label, IconData icon, VoidCallback tap) => GestureDetector(
         onTap: tap,
         behavior: HitTestBehavior.opaque,
         child: Container(
@@ -66,7 +73,7 @@ class _Screen extends StatelessWidget {
                 border: Border(bottom: BorderSide(width: 5, color: tab == name ? _blue : Colors.transparent))),
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
               Icon(icon, color: Colors.white, size: 34),
-              Text(name, style: _t(18))
+              FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: _t(18)))
             ])));
     void home() => Navigator.popUntil(context, (r) => r.isFirst);
     void rewards() {
@@ -89,10 +96,10 @@ class _Screen extends StatelessWidget {
                                     const SizedBox(width: 16),
                                     Image.asset('assets/logo.png', width: 250, height: 76, fit: BoxFit.contain),
                                     const SizedBox(width: 120),
-                                    nav('HOME', Icons.home, home),
-                                    nav('ARMORY', Icons.construction, () => _go(context, const Armory())),
-                                    nav('RANKINGS', Icons.emoji_events, () => _soon(context, 'RANKINGS')),
-                                    nav('REWARDS', Icons.card_giftcard, rewards),
+                                    nav('HOME', tr('الرئيسية', 'HOME'), Icons.home, home),
+                                    nav('ARMORY', tr('الأسلحة', 'ARMORY'), Icons.construction, () => _go(context, const Armory())),
+                                    nav('RANKINGS', tr('الترتيب', 'RANKINGS'), Icons.emoji_events, () => _soon(context, tr('الترتيب', 'RANKINGS'))),
+                                    nav('REWARDS', tr('الجوائز', 'REWARDS'), Icons.card_giftcard, rewards),
                                     const Spacer(),
                                     ListenableBuilder(
                                         listenable: progress,
@@ -135,29 +142,30 @@ class Home extends StatelessWidget {
                         width: 1672,
                         height: 941,
                         child: ListenableBuilder(
-                            listenable: progress,
+                            listenable: Listenable.merge([progress, settings]),
                             builder: (_, __) => Stack(children: [
                                   const Positioned.fill(child: MenuLive()),
                                   at(1364, 30, 1546, 95, const CoinPill()),
                                   value(1380, 810, 1636, 877, const Color(0xFF182748), SizedBox(width: 250, child: Column(children: [
-                                    Text('Level ${progress.rank + 1}  •  ${progress.xp} XP', style: _t(22)),
+                                    Text('${tr('المستوى', 'Level')} ${progress.rank + 1}  •  ${progress.xp} XP', style: _t(22)),
                                     const SizedBox(height: 8),
                                     LinearProgressIndicator(value: progress.toNext, minHeight: 18, color: _teal),
                                   ]))),
                                   tap(710, 0, 865, 117, () => _go(context, const Armory())),
-                                  tap(875, 0, 1025, 117, () => _soon(context, 'RANKINGS')),
+                                  tap(875, 0, 1025, 117, () => _soon(context, tr('الترتيب', 'RANKINGS'))),
                                   tap(1045, 0, 1200, 117, rewards),
                                   tap(0, 772, 532, 898, rewards),
                                   at(1573, 27, 1642, 95, const GearButton()),
-                                  tap(20, 245, 545, 693, () => _go(context, Builder(builder: solo))),
+                                  tap(20, 245, 545, 693, () => _go(context, Quiet(child: Builder(builder: solo)))),
                                   at(520, 261, 1101, 730, FfaMenu(
                                       join: () => openJoin(context),
-                                      create: () => _rooms(context, 'CREATE ROOM',
-                                      {'FREE FOR ALL': ['1 ضد 1', for (var i = 3; i <= 6; i++) '$i لاعبين']}))),
-                                  tap(1137, 262, 1620, 704, () => _rooms(context, 'TEAMS', {
-                                        'TEAM BATTLE': [for (var i = 2; i <= 6; i++) '$i ضد $i'],
-                                        'الجميع ضد البطل': [for (var i = 2; i <= 6; i++) '$i ضد 1'],
-                                      })),
+                                      create: () => _rooms(context, tr('إنشاء غرفة', 'CREATE ROOM'), {
+                                            tr('الكل ضد الكل', 'FREE FOR ALL'): [
+                                              tr('1 ضد 1', '1 vs 1'),
+                                              for (var i = 3; i <= 6; i++) tr('$i لاعبين', '$i players')
+                                            ]
+                                          }))),
+                                  tap(1137, 262, 1620, 704, () => openTeams(context)),
                                 ]))))))) ;
   }
 }
@@ -180,27 +188,29 @@ class _Rewards extends StatelessWidget {
   const _Rewards();
 
   @override
-  Widget build(BuildContext context) => _Screen('REWARDS', [
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: settings,
+      builder: (_, __) => _Screen('REWARDS', [
         Positioned(left: 90, right: 90, top: 115, bottom: 20, child: ListenableBuilder(
             listenable: progress,
             builder: (_, __) => ListView(children: [
-                  Text('${rankNames[progress.rank]}   •   Level ${progress.rank + 1}   •   ${progress.xp} XP', style: _t(32, _gold)),
+                  Text('${_rank(progress.rank)}   •   ${tr('المستوى', 'Level')} ${progress.rank + 1}   •   ${progress.xp} XP', style: _t(32, _gold)),
                   const SizedBox(height: 8),
                   LinearProgressIndicator(value: progress.toNext, minHeight: 16, color: _teal),
-                  Text('المباريات ${progress.matches}   •   الانتصارات ${progress.wins}', style: _t(20)),
+                  Text('${tr('المباريات', 'Matches')} ${progress.matches}   •   ${tr('الانتصارات', 'Wins')} ${progress.wins}', style: _t(20)),
                   const SizedBox(height: 14),
-                  Text('الميداليات', style: _t(26)),
+                  Text(tr('الميداليات', 'Medals'), style: _t(26)),
                   Wrap(spacing: 10, runSpacing: 10, children: [
                     for (var i = 0; i < medalNames.length; i++)
                       Chip(
                           avatar: Icon(progress.medals.contains(i) ? Icons.military_tech : Icons.lock),
-                          label: Text('${medalNames[i]}: ${medalNeeds[i]}')),
+                          label: Text('${tr(medalNames[i], _medalEn[i])}: ${tr(medalNeeds[i], _needEn[i])}')),
                   ]),
                   const SizedBox(height: 14),
-                  Text('الرتب', style: _t(26)),
+                  Text(tr('الرتب', 'Ranks'), style: _t(26)),
                   for (var i = 0; i < rankNames.length; i++)
-                    Text('${i <= progress.rank ? '★' : '☆'}  ${rankNames[i]}  —  ${rankXp[i]} XP',
+                    Text('${i <= progress.rank ? '★' : '☆'}  ${_rank(i)}  —  ${rankXp[i]} XP',
                         style: _t(20, i <= progress.rank ? _gold : Colors.white70)),
                 ]))),
-      ]);
+      ]));
 }

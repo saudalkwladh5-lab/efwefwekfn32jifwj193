@@ -22,6 +22,7 @@ import 'fallback.dart';
 import 'menu.dart';
 import 'music.dart';
 import 'progress.dart';
+import 'settings.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -158,7 +159,8 @@ class _ArTestState extends State<ArTest>
   Duration last = Duration.zero;
   double time = 0;
   bool busy = false;
-  String message = 'وجّه الهاتف إلى الأرض ثم المسها على بعد مترين';
+  String message = tr('وجّه الهاتف إلى الأرض ثم المسها على بعد مترين',
+      'Point the phone at the floor, then touch it two metres away');
   final drones = squad;
   // touched point and player direction, in anchor coordinates
   Vector3 player = Vector3(0, 0, 2);
@@ -237,7 +239,7 @@ class _ArTestState extends State<ArTest>
     ticker = createTicker(animate)..start();
     fromWorld = Matrix4.inverted(world);
     aiming = Timer.periodic(const Duration(milliseconds: 100), (_) => aim());
-    setState(() => message = count == 3 ? '' : 'ظهر $count من 3 درونات');
+    setState(() => message = count == 3 ? '' : tr('ظهر $count من 3 درونات', '$count of 3 drones appeared'));
     // hide the plane overlay and stop searching for planes
     session!.onInitialize(
         showAnimatedGuide: false,
@@ -268,7 +270,7 @@ class _ArTestState extends State<ArTest>
                   color: Colors.white,
                   padding: const EdgeInsets.all(8),
                   child: Text(message,
-                      textDirection: TextDirection.rtl,
+                      textDirection: settings.rtl ? TextDirection.rtl : TextDirection.ltr,
                       style: const TextStyle(color: Color(0xFF245C49))))),
       ]));
 }

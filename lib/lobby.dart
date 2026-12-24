@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'profile.dart';
 import 'progress.dart';
 import 'ranks.dart' as ranks;
+import 'music.dart';
+import 'settings.dart';
 
 const _cyan = Color(0xFF27D9FF), _purple = Color(0xFF9B4DFF), _gold = Color(0xFFFFB62E);
 
@@ -173,7 +175,7 @@ class _JoinState extends State<_Join> {
                 padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: Row(children: [
                   const SizedBox(width: 90),
-                  Expanded(child: Center(child: Text('JOIN ROOM', style: _s(58)))),
+                  Expanded(child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('انضم لغرفة', 'JOIN ROOM'), style: _s(58))))),
                   _button(const Icon(Icons.close, color: Colors.white, size: 50), () => Navigator.pop(context)),
                 ])),
             const SizedBox(height: 40),
@@ -195,12 +197,15 @@ class _JoinState extends State<_Join> {
                             decoration: InputDecoration(
                                 border: InputBorder.none,
                                 counterText: '',
-                                hintText: 'ROOM CODE',
+                                hintText: tr('رمز الغرفة', 'ROOM CODE'),
                                 hintStyle: _s(48, const Color(0xFF8EA4D8))))))),
             const SizedBox(height: 30),
             const _Radar(),
             const SizedBox(height: 12),
-            Text(_code.length == 8 ? '\u{627}\u{644}\u{631}\u{628}\u{637} \u{628}\u{64A}\u{646} \u{627}\u{644}\u{647}\u{648}\u{627}\u{62A}\u{641} \u{642}\u{631}\u{64A}\u{628}\u{627}\u{64B}' : 'LOOKING FOR NEARBY PHONES\u{2026}',
+            Text(
+                _code.length == 8
+                    ? tr('الربط بين الهواتف قريباً', 'Linking phones is coming soon')
+                    : tr('جارٍ البحث عن هواتف قريبة\u{2026}', 'LOOKING FOR NEARBY PHONES\u{2026}'),
                 style: _s(30, const Color(0xFFD5E2FF))),
             const Spacer(),
             Container(height: 8, color: const Color(0xFF2DFFB0)),
@@ -350,7 +355,7 @@ Widget _flash(int delay, Color color, Widget card) => Stack(clipBehavior: Clip.n
 // the room opens behind a bar of light that crosses the screen
 Route<void> _roomRoute(Widget room) => PageRouteBuilder<void>(
     transitionDuration: const Duration(milliseconds: 650),
-    pageBuilder: (_, __, ___) => room,
+    pageBuilder: (_, __, ___) => Quiet(child: room),
     transitionsBuilder: (context, a, _, child) {
       final width = MediaQuery.sizeOf(context).width;
       return Stack(children: [
@@ -695,7 +700,7 @@ class _Lobby extends StatelessWidget {
                   _Loop(
                       1600,
                       (t, _) => Row(mainAxisSize: MainAxisSize.min, children: [
-                            Text('WAITING', style: _s(w * .11)),
+                            Text(tr('بانتظار', 'WAITING'), style: _s(w * .11)),
                             for (var d = 1; d <= 3; d++)
                               Opacity(opacity: (t * 4).floor() >= d ? 1 : 0, child: Text('.', style: _s(w * .11))),
                           ])),
@@ -735,9 +740,74 @@ class _Lobby extends StatelessWidget {
       builder: (_, v, c) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 140 * (1 - v)), child: c)),
       child: child);
 
+  // a team card: the picture without crown, then the player or "waiting"
+  Widget _teamCard(int i, double w, double h) {
+    final blue = i < firstTeam;
+    return SizedBox(
+        width: w,
+        height: h,
+        child: Stack(children: [
+          Positioned.fill(
+              child: Image.asset('assets/ui/team_${blue ? 'blue' : 'purple'}.png',
+                  fit: BoxFit.fill, filterQuality: FilterQuality.medium)),
+          Positioned(
+              left: w * .13,
+              right: w * .13,
+              top: h * .12,
+              bottom: h * .18,
+              child: i == 0
+                  ? ListenableBuilder(
+                      listenable: Listenable.merge([profile, progress]),
+                      builder: (_, __) => Column(children: [
+                            SizedBox(height: h * .15, child: FittedBox(child: ranks.badge(progress.rank, 40))),
+                            SizedBox(
+                                height: h * .13,
+                                child: FittedBox(child: Text(profile.name, style: _s(30, _gold)))),
+                            Expanded(child: Image.asset('assets/weapons/w${profile.weapon + 1}.png')),
+                          ]))
+                  : Center(
+                      child: FittedBox(
+                          child: _Loop(
+                              1600,
+                              (t, _) => Row(mainAxisSize: MainAxisSize.min, children: [
+                                    Text(tr('بانتظار', 'WAITING'), style: _s(34)),
+                                    for (var d = 1; d <= 2; d++)
+                                      Opacity(opacity: (t * 3).floor() >= d ? 1 : 0, child: Text('.', style: _s(34))),
+                                  ]))))),
+        ]));
+  }
+
+  Widget _team(int from, int size) {
+    final columns = size <= 3 ? size : (size == 4 ? 2 : 3);
+    final rows = (size / columns).ceil();
+    final w = min(300.0, min((730 - 16.0 * (columns - 1)) / columns, (640 - 16.0 * (rows - 1)) / rows * 400 / 495));
+    return Center(
+        child: SizedBox(
+            width: columns * w + 16 * (columns - 1) + 1,
+            child: Wrap(alignment: WrapAlignment.center, spacing: 16, runSpacing: 16, children: [
+              for (var i = from; i < from + size; i++) _Chime(120 * i + 250, _slide(i, _teamCard(i, w, w * 495 / 400))),
+            ])));
+  }
+
+  List<Widget> _versus() => [
+        Positioned(left: 30, top: 150, width: 750, height: 660, child: _team(0, firstTeam)),
+        Positioned(
+            left: 786,
+            top: 420,
+            width: 100,
+            height: 110,
+            child: FittedBox(
+                child: Text('VS',
+                    style: _s(70).copyWith(shadows: const [
+                      Shadow(color: _cyan, blurRadius: 24),
+                      Shadow(color: _purple, blurRadius: 40),
+                    ])))),
+        Positioned(left: 892, top: 150, width: 750, height: 660, child: _team(firstTeam, count - firstTeam)),
+      ];
+
   @override
   Widget build(BuildContext context) {
-    final rows = count <= 6 ? 1 : 2;
+    final rows = count <= 6 || mode == 'TEAMS' ? 1 : 2;
     final columns = rows == 1 ? count : (count / 2).ceil();
     final w = rows == 1 ? min(300.0, (1600 - 24.0 * (columns - 1)) / columns) : 200.0;
     final h = rows == 1 ? w * 504 / 322 : 200.0 * 504 / 322;
@@ -757,7 +827,9 @@ class _Lobby extends StatelessWidget {
                       border: Border.all(color: _cyan, width: 3),
                       gradient: const LinearGradient(colors: [Color(0xFF9B4DFF), Color(0xFF1E5BFF)]),
                       boxShadow: const [BoxShadow(color: Color(0xAA9B4DFF), blurRadius: 30)]),
-                  child: Text('START', style: _s(rows == 1 ? 46 : 34))))),
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(tr('ابدأ', 'START'), style: _s(rows == 1 ? 46 : 34)))))),
       Positioned(
           left: 44,
           top: 40,
@@ -778,9 +850,11 @@ class _Lobby extends StatelessWidget {
           child: Row(children: [
             const Icon(Icons.circle, color: Color(0xFFD27BFF), size: 26),
             const SizedBox(width: 16),
-            Text('$mode  \u{2022}  ${bots + 1}/$count', style: _s(36)),
+            Text(
+                '${mode == 'TEAMS' ? tr('الفرق', 'TEAMS') : tr('الكل ضد الكل', 'FREE FOR ALL')}  \u{2022}  ${bots + 1}/$count',
+                style: _s(36)),
           ])),
-      Positioned.fill(
+      if (mode == 'TEAMS') ..._versus() else Positioned.fill(
           top: rows == 1 ? 90 : 150,
           child: Center(
               child: SizedBox(
@@ -835,10 +909,13 @@ class _NameBoxState extends State<_NameBox> {
                   child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                     const Icon(Icons.person_add_alt_1, color: Colors.white, size: 84),
                     const SizedBox(width: 40),
-                    Text('ADD USERNAME', style: _s(58, const Color(0xFFBFEAFF))),
+                    Flexible(
+                        child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(tr('أضف اسمك', 'ADD USERNAME'), style: _s(58, const Color(0xFFBFEAFF))))),
                   ])),
               const SizedBox(height: 22),
-              Text('Enter your username:', style: _s(38)),
+              Text(tr('اكتب اسم المستخدم:', 'Enter your username:'), style: _s(38)),
               const SizedBox(height: 18),
               SizedBox(
                   width: 750,
@@ -861,7 +938,7 @@ class _NameBoxState extends State<_NameBox> {
                                 decoration: InputDecoration(
                                     border: InputBorder.none,
                                     counterText: '',
-                                    hintText: 'Username\u{2026}',
+                                    hintText: tr('اسم المستخدم\u{2026}', 'Username\u{2026}'),
                                     hintStyle: _s(40, const Color(0xFF8EA4D8))))),
                       ]))),
               const SizedBox(height: 28),
@@ -892,7 +969,7 @@ class _NameBoxState extends State<_NameBox> {
                                   child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                                     const Icon(Icons.check_rounded, color: Colors.white, size: 66),
                                     const SizedBox(width: 24),
-                                    Text('ADD', style: _s(48)),
+                                    Text(tr('إضافة', 'ADD'), style: _s(48)),
                                   ])))))),
             ])));
   }
@@ -958,8 +1035,8 @@ class _FfaMenuState extends State<FfaMenu> with SingleTickerProviderStateMixin {
         IgnorePointer(
             ignoring: !_open,
             child: Stack(children: [
-              _choice(36, 0, Icons.person_add_alt_1, 'JOIN ROOM', const [Color(0xFF26357A), Color(0xFF3B2A86)], widget.join),
-              _choice(292, .35, Icons.add, 'CREATE ROOM', const [Color(0xFF1E9BFF), Color(0xFF1457E8)], widget.create),
+              _choice(36, 0, Icons.person_add_alt_1, tr('انضم لغرفة', 'JOIN ROOM'), const [Color(0xFF26357A), Color(0xFF3B2A86)], widget.join),
+              _choice(292, .35, Icons.add, tr('إنشاء غرفة', 'CREATE ROOM'), const [Color(0xFF1E9BFF), Color(0xFF1457E8)], widget.create),
             ])),
       ]);
 }
@@ -969,10 +1046,10 @@ class Armory extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _page(ListenableBuilder(
-      listenable: Listenable.merge([profile, progress]),
+      listenable: Listenable.merge([profile, progress, settings]),
       builder: (_, __) => Stack(children: [
             const Positioned(left: 44, top: 36, child: _Back()),
-            Positioned(left: 0, right: 0, top: 42, child: Center(child: Text('ARMORY', style: _s(60)))),
+            Positioned(left: 0, right: 0, top: 42, child: Center(child: Text(tr('الأسلحة', 'ARMORY'), style: _s(60)))),
             Positioned.fill(
                 top: 150,
                 child: Center(
@@ -1034,4 +1111,77 @@ class CoinPill extends StatelessWidget {
                 builder: (_, __) => FittedBox(
                     fit: BoxFit.scaleDown, child: Text('${profile.coins}', style: _s(34))))),
       ]));
+}
+
+// the small TEAMS window: it covers only the middle of the screen
+void openTeams(BuildContext context) => _overlay(context, (_) => const _Teams());
+
+class _Teams extends StatefulWidget {
+  const _Teams();
+  @override
+  State<_Teams> createState() => _TeamsState();
+}
+
+class _TeamsState extends State<_Teams> {
+  bool _boss = false;
+
+  Widget _tab(String text, bool boss) => Expanded(
+      child: GestureDetector(
+          onTap: () => setState(() => _boss = boss),
+          child: Container(
+              height: 54,
+              margin: const EdgeInsets.symmetric(horizontal: 6),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                  color: _boss == boss ? const Color(0x8827D9FF) : const Color(0x2227D9FF),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: _cyan, width: 2)),
+              child: FittedBox(fit: BoxFit.scaleDown, child: Text(text, style: _s(28))))));
+
+  Widget _option(int n) {
+    final other = _boss ? 1 : n;
+    return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => openLobby(context, 'TEAMS', '$n-$other'),
+            child: SizedBox(
+                height: 74,
+                child: _frame(
+                    cut: 18,
+                    Row(children: [
+                      const SizedBox(width: 30),
+                      const Icon(Icons.groups, color: Colors.white, size: 52),
+                      const SizedBox(width: 22),
+                      Container(width: 4, height: 44, color: _cyan),
+                      Expanded(child: Center(child: Text(tr('$n ضد $other', '$n vs $other'), style: _s(44)))),
+                      const Icon(Icons.chevron_right, color: Colors.white, size: 56),
+                      const SizedBox(width: 18),
+                    ])))));
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+      width: 780,
+      height: 630,
+      child: _frame(
+          fill: const Color(0xF2061338),
+          cut: 36,
+          Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 36),
+              child: Column(children: [
+                SizedBox(
+                    height: 100,
+                    child: Row(children: [
+                      const SizedBox(width: 70),
+                      Expanded(child: Center(child: Text(tr('الفرق', 'TEAMS'), style: _s(54)))),
+                      _button(const Icon(Icons.close, color: Colors.white, size: 44), () => Navigator.pop(context),
+                          w: 70, h: 62),
+                    ])),
+                Row(children: [
+                  _tab(tr('فريق ضد فريق', 'TEAM BATTLE'), false),
+                  _tab(tr('الجميع ضد البطل', 'ALL VS BOSS'), true),
+                ]),
+                for (var n = 2; n <= 6; n++) _option(n),
+              ]))));
 }

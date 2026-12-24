@@ -47,6 +47,9 @@ class Settings extends ChangeNotifier {
 
 final settings = Settings();
 
+// Arabic when Arabic is chosen, the chosen language or English otherwise
+String tr(String ar, String en) => settings.tr(ar, en);
+
 // a popup over the menu, so the music keeps playing while it is adjusted
 void openSettings(BuildContext context) => showGeneralDialog<void>(
     context: context,
@@ -315,20 +318,21 @@ class _SettingsScreenState extends State<_SettingsScreen> with TickerProviderSta
                 scale: _dragging ? 1.35 : 1,
                 duration: const Duration(milliseconds: 120),
                 child: Image.asset('assets/ui/knob.png'))),
-        if (_dragging)
-          _at(
+        _at(
               348 + 660 * settings.music - 65,
               232,
               130,
               62,
               IgnorePointer(
-                  child: DecoratedBox(
+                  child: Opacity(
+                      opacity: _dragging ? 1 : 0,
+                      child: DecoratedBox(
                       decoration: BoxDecoration(
                           color: const Color(0xF20A0A2A),
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(color: const Color(0xFF27D9FF), width: 2),
                           boxShadow: const [BoxShadow(color: Color(0x9927D9FF), blurRadius: 16)]),
-                      child: Center(child: Text('${(settings.music * 100).round()}%', style: _style.copyWith(fontSize: 34)))))),
+                      child: Center(child: Text('${(settings.music * 100).round()}%', style: _style.copyWith(fontSize: 34))))))),
         _at(
             330,
             300,
