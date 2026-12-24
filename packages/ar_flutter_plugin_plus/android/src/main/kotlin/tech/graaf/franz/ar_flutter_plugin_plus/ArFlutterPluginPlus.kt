@@ -70,6 +70,8 @@ class ArFlutterPluginPlus : FlutterPlugin, MethodCallHandler, ActivityAware {
   override fun onAttachedToActivity(binding: ActivityPluginBinding) {
     activity = binding.activity
     this.flutterPluginBinding.platformViewRegistry.registerViewFactory(
+        "phantom_weapon_view", WeaponViewFactory(flutterPluginBinding.binaryMessenger))
+    this.flutterPluginBinding.platformViewRegistry.registerViewFactory(
         "phantom_sensor_view", SensorViewFactory(flutterPluginBinding.binaryMessenger))
     this.flutterPluginBinding.platformViewRegistry.registerViewFactory(
         "ar_flutter_plugin_plus", AndroidARViewFactory(binding.activity, flutterPluginBinding.binaryMessenger))

@@ -10,6 +10,7 @@ import 'aim.dart';
 import 'ar_test.dart';
 import 'flow.dart';
 import 'settings.dart';
+import 'weapon.dart';
 
 // camera picture + the same drones, turned by the phone's motion sensors
 class SensorTest extends StatefulWidget {
@@ -143,6 +144,7 @@ class _SensorTestState extends State<SensorTest>
                 viewType: 'phantom_sensor_view',
                 onPlatformViewCreated: created),
           ],
+          if (preview != null) const WeaponLayer(),
           if (preview != null) AimOverlay(sight),
           if (message.isNotEmpty)
             Center(

@@ -63,6 +63,7 @@ dev_dependencies:
 flutter:
   assets:
     - assets/models/robot.glb
+    - assets/models/fps_pistol.glb
     - assets/models/drone_alpha.glb
     - assets/models/drone_phantom.glb
     - assets/models/drone_guardian.glb

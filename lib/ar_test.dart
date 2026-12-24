@@ -23,6 +23,7 @@ import 'menu.dart';
 import 'music.dart';
 import 'progress.dart';
 import 'settings.dart';
+import 'weapon.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -263,6 +264,7 @@ class _ArTestState extends State<ArTest>
         ARView(
             onARViewCreated: created,
             planeDetectionConfig: PlaneDetectionConfig.horizontal),
+        const Positioned.fill(child: WeaponLayer()),
         Positioned.fill(child: AimOverlay(sight)),
         if (message.isNotEmpty)
           SafeArea(

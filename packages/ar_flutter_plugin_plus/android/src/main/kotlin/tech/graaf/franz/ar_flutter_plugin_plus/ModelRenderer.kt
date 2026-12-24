@@ -19,6 +19,11 @@ import java.nio.ByteBuffer
 import kotlin.math.atan
 
 internal class ModelRenderer {
+    companion object {
+        // 1 = normal room; the weapon view follows it
+        @Volatile var roomLight = 1f
+    }
+
     private val tag = "ModelRenderer"
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -193,6 +198,7 @@ internal class ModelRenderer {
                 val colorCorrection = FloatArray(4)
                 lightEstimate.getColorCorrection(colorCorrection, 0)
                 val pixelIntensity = lightEstimate.pixelIntensity
+                roomLight = (pixelIntensity / 0.45f).coerceIn(0.55f, 1.2f)
                 lightManager.setColor(instance, colorCorrection[0], colorCorrection[1], colorCorrection[2])
                 lightManager.setIntensity(instance, primaryBaseIntensity * pixelIntensity)
                 if (fillInstance != 0) {
