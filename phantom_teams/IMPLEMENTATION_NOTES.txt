@@ -1,0 +1,8 @@
+Phantom Teams visual update
+- assets/lobby_neon.jpg now uses the supplied blue/purple lightning city background.
+- assets/ui/card_blue.png and card_purple.png are extracted from the supplied combined reference image.
+- lib/lobby.dart uses these frames for team cards, removes the person icon, rank badge and host crown, adds animated horizontal team entry, and makes the room code tappable with copied feedback.
+- lib/music.dart caps menu music at 50% of the selected music setting.
+
+Build limitation:
+The uploaded archive contains lib/, assets/ and pubspec.yaml only. It does not include the Flutter platform folders or the local packages/ar_flutter_plugin_plus dependency referenced by pubspec.yaml, so a full Flutter build/test cannot be run from this archive alone.
