@@ -20,6 +20,7 @@ import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
 import 'aim.dart';
 import 'fallback.dart';
 import 'menu.dart';
+import 'music.dart';
 import 'progress.dart';
 
 Future<void> main() async {
@@ -31,7 +32,8 @@ Future<void> main() async {
   runApp(MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: ThemeData(brightness: Brightness.dark),
-      home: Home(
+      navigatorObservers: [menuRoutes],
+      home: MenuMusic(child: Home(
           solo: (context) => Stack(children: [
                 const Gate(),
                 Positioned(
@@ -41,7 +43,7 @@ Future<void> main() async {
                         child: IconButton.filled(
                             onPressed: () => Navigator.pop(context),
                             icon: const Icon(Icons.close)))),
-              ]))));
+              ])))));
 }
 
 // side and back are metres from the touched point, as seen by the player

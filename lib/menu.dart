@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'progress.dart';
 import 'menu_live.dart';
 import 'lobby.dart';
+import 'settings.dart';
 
 const _gold = Color(0xFFFFB62E), _teal = Color(0xFF27D9C3), _blue = Color(0xFF1E9BFF);
 
@@ -97,7 +98,7 @@ class _Screen extends StatelessWidget {
                                         listenable: progress,
                                         builder: (_, __) => Text('LV ${progress.rank + 1}  •  ${progress.xp} XP', style: _t(20, _gold))),
                                     IconButton(
-                                        onPressed: () => _soon(context, 'SETTINGS'),
+                                        onPressed: () => openSettings(context),
                                         icon: const Icon(Icons.settings, color: Colors.white, size: 40)),
                                     const SizedBox(width: 10),
                                   ]))),
@@ -147,7 +148,7 @@ class Home extends StatelessWidget {
                                   tap(875, 0, 1025, 117, () => _soon(context, 'RANKINGS')),
                                   tap(1045, 0, 1200, 117, rewards),
                                   tap(0, 772, 532, 898, rewards),
-                                  tap(1573, 27, 1642, 95, () => _soon(context, 'SETTINGS')),
+                                  at(1573, 27, 1642, 95, const GearButton()),
                                   tap(20, 245, 545, 693, () => _go(context, Builder(builder: solo))),
                                   at(520, 261, 1101, 730, FfaMenu(
                                       join: () => openJoin(context),
