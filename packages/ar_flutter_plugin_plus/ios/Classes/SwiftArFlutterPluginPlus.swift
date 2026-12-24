@@ -9,6 +9,8 @@ public class SwiftArFlutterPluginPlus: NSObject, FlutterPlugin {
     
     let factory = IosARViewFactory(messenger: registrar.messenger())
     registrar.register(factory, withId: "ar_flutter_plugin_plus")
+
+    registrar.register(WeaponViewFactory(messenger: registrar.messenger()), withId: "phantom_weapon_view")
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {

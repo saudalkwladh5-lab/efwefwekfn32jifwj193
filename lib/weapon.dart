@@ -4,7 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-// The 3D pistol is drawn by Android; here are only the buttons, ammo and flash
+// The 3D pistol is drawn by the phone itself; here are only the buttons, ammo and flash
 class WeaponLayer extends StatefulWidget {
   const WeaponLayer({super.key});
   @override
@@ -88,14 +88,20 @@ class _WeaponLayerState extends State<WeaponLayer> {
 
   @override
   Widget build(BuildContext context) {
-    if (defaultTargetPlatform != TargetPlatform.android) return const SizedBox.shrink();
+    final ios = defaultTargetPlatform == TargetPlatform.iOS;
+    if (!ios && defaultTargetPlatform != TargetPlatform.android) return const SizedBox.shrink();
     return Stack(fit: StackFit.expand, children: [
       // touches pass through, so tapping the floor still places the drones
       IgnorePointer(
-          child: AndroidView(
-              viewType: 'phantom_weapon_view',
-              hitTestBehavior: PlatformViewHitTestBehavior.transparent,
-              onPlatformViewCreated: created)),
+          child: ios
+              ? UiKitView(
+                  viewType: 'phantom_weapon_view',
+                  hitTestBehavior: PlatformViewHitTestBehavior.transparent,
+                  onPlatformViewCreated: created)
+              : AndroidView(
+                  viewType: 'phantom_weapon_view',
+                  hitTestBehavior: PlatformViewHitTestBehavior.transparent,
+                  onPlatformViewCreated: created)),
       if (flash)
         const IgnorePointer(
             child: Align(
