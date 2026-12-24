@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:math';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'profile.dart';
 import 'progress.dart';
+import 'ranks.dart' as ranks;
 
 const _cyan = Color(0xFF27D9FF), _purple = Color(0xFF9B4DFF), _gold = Color(0xFFFFB62E);
 
@@ -152,7 +155,7 @@ class _JoinState extends State<_Join> {
     }
     final nav = Navigator.of(context);
     nav.pop();
-    nav.push(MaterialPageRoute<void>(builder: (_) => const _Lobby('FREE FOR ALL', 6, 6, _botCode, bots: 4)));
+    nav.push(_roomRoute(const _Lobby('FREE FOR ALL', 6, 6, _botCode, bots: 4)));
   }
 
   @override
@@ -212,14 +215,49 @@ void openLobby(BuildContext context, String title, String size) {
   Navigator.pop(context);
   Navigator.push(
       context,
-      MaterialPageRoute<void>(
-          builder: (_) => _Lobby(
-              teams ? 'TEAMS' : 'FREE FOR ALL', count, teams ? numbers.first : count,
-              _newCode())));
+      _roomRoute(_Lobby(teams ? 'TEAMS' : 'FREE FOR ALL', count, teams ? numbers.first : count, _newCode())));
 }
 
-// one color per player, as in the reference picture
-const _colors = [
+// a cut picture: its body fills w x h and the glow spills around it
+Widget _art(String name, double w, double h, double bodyW, double bodyH) {
+  final x = 30 * w / bodyW, y = 30 * h / bodyH;
+  return Stack(clipBehavior: Clip.none, children: [
+    Positioned(
+        left: -x,
+        top: -y,
+        width: w + 2 * x,
+        height: h + 2 * y,
+        child: Image.asset('assets/ui/$name.png', fit: BoxFit.fill, filterQuality: FilterQuality.medium)),
+  ]);
+}
+
+// the back button grows while the finger is on it
+class _Back extends StatefulWidget {
+  const _Back();
+  @override
+  State<_Back> createState() => _BackState();
+}
+
+class _BackState extends State<_Back> {
+  bool _held = false;
+  void _hold(bool v) => setState(() => _held = v);
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => _hold(true),
+      onTapUp: (_) => _hold(false),
+      onTapCancel: () => _hold(false),
+      onTap: () => Navigator.pop(context),
+      child: AnimatedScale(
+          scale: _held ? 1.15 : 1,
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOut,
+          child: SizedBox(width: 156, height: 84, child: _art('back', 156, 84, 556, 301))));
+}
+
+// picture order of the cards: purple, blue, pink, green, orange, cyan
+const _tints = [
   Color(0xFFA94DFF),
   Color(0xFF1E9BFF),
   Color(0xFFFF2FB3),
@@ -228,98 +266,354 @@ const _colors = [
   Color(0xFF2FE6FF),
 ];
 
-// neon card: glow, dark body, glossy stripes, colored top and a reflection on the floor
-class _Neon extends CustomPainter {
-  _Neon(this.color, {required this.header, required this.mirror});
-  final Color color;
-  final bool header, mirror;
+// slow floating light dots and a glowing logo share one clock
+class _Ambient extends StatefulWidget {
+  const _Ambient();
+  @override
+  State<_Ambient> createState() => _AmbientState();
+}
 
-  Path _shape(Size s) {
-    final c = s.width * .09;
-    return Path()
-      ..moveTo(c, 0)
-      ..lineTo(s.width - c, 0)
-      ..lineTo(s.width, c)
-      ..lineTo(s.width, s.height - c)
-      ..lineTo(s.width - c, s.height)
-      ..lineTo(c, s.height)
-      ..lineTo(0, s.height - c)
-      ..lineTo(0, c)
-      ..close();
+class _AmbientState extends State<_Ambient> with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(seconds: 16))..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
   }
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+      child: RepaintBoundary(
+          child: Stack(children: [
+        Positioned.fill(child: CustomPaint(painter: _Dust(_c))),
+        Positioned(
+            left: 686,
+            top: 30,
+            width: 300,
+            height: 100,
+            child: AnimatedBuilder(
+                animation: _c,
+                child: Image.asset('assets/logo.png', fit: BoxFit.contain),
+                builder: (_, logo) => DecoratedBox(
+                    decoration: BoxDecoration(boxShadow: [
+                      BoxShadow(
+                          color: const Color(0xFF9B4DFF).withValues(alpha: .25 + .2 * sin(_c.value * 2 * pi * 6)),
+                          blurRadius: 45)
+                    ]),
+                    child: logo))),
+      ])));
+}
+
+class _Dust extends CustomPainter {
+  _Dust(this.t) : super(repaint: t);
+  final Animation<double> t;
 
   @override
   void paint(Canvas canvas, Size s) {
-    final shape = _shape(s), w = s.width, h = s.height;
-    if (mirror) {
-      final floor = Rect.fromLTWH(w * .04, h + 8, w * .92, 150);
-      canvas.drawRect(
-          floor,
-          Paint()
-            ..shader = LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [color.withValues(alpha: .55), color.withValues(alpha: 0)]).createShader(floor));
+    final paint = Paint();
+    for (var i = 0; i < 36; i++) {
+      final x = (i * 211.0) % s.width + 18 * sin(t.value * 2 * pi * 2 + i);
+      // whole numbers of trips per loop, so no dot jumps
+      final y = s.height * (1 - ((i * 0.137 + t.value * (1 + i % 3)) % 1));
+      final color = i.isEven ? const Color(0xFFD27BFF) : const Color(0xFF52D9FF);
+      final r = 2.0 + i % 3;
+      canvas.drawCircle(Offset(x, y), r * 2.6, paint..color = color.withValues(alpha: .18));
+      canvas.drawCircle(Offset(x, y), r, paint..color = color.withValues(alpha: .85));
     }
-    for (final (width, alpha) in const [(30.0, .08), (20.0, .14), (12.0, .28)]) {
-      canvas.drawPath(
-          shape,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = width
-            ..color = color.withValues(alpha: alpha));
-    }
-    canvas.save();
-    canvas.clipPath(shape);
-    canvas.drawRect(
-        Offset.zero & s,
-        Paint()
-          ..shader = LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color.lerp(color, const Color(0xFF06061E), .72)!,
-                const Color(0xF2090620),
-                Color.lerp(color, const Color(0xFF06061E), .55)!,
-              ]).createShader(Offset.zero & s));
-    Path slant(double x, double top, double bottom, double width) => Path()
-      ..moveTo(x, bottom)
-      ..lineTo(x + (bottom - top) * .8, top)
-      ..lineTo(x + (bottom - top) * .8 + width, top)
-      ..lineTo(x + width, bottom)
-      ..close();
-    canvas.drawPath(slant(w * .38, h * .66, h, w * .14), Paint()..color = color.withValues(alpha: .45));
-    canvas.drawPath(slant(w * .62, h * .7, h, w * .05), Paint()..color = color.withValues(alpha: .8));
-    canvas.drawPath(slant(w * .05, 0, h * .5, w * .1), Paint()..color = Colors.white.withValues(alpha: .07));
-    if (header) {
-      final top = Rect.fromLTWH(0, 0, w, h * .31);
-      canvas.drawRect(
-          top,
-          Paint()
-            ..shader = LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [color, Color.lerp(color, const Color(0xFF12063A), .55)!]).createShader(top));
-      canvas.drawPath(slant(w * .06, 0, h * .31, w * .16), Paint()..color = Colors.white.withValues(alpha: .2));
-      canvas.drawPath(slant(w * .7, 0, h * .31, w * .06), Paint()..color = Colors.white.withValues(alpha: .28));
-    }
-    canvas.restore();
-    canvas.drawPath(
-        shape,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 5
-          ..color = color);
-    canvas.drawPath(
-        shape,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6
-          ..color = Colors.white.withValues(alpha: .85));
   }
 
   @override
-  bool shouldRepaint(_Neon old) => old.color != color || old.header != header || old.mirror != mirror;
+  bool shouldRepaint(_Dust old) => false;
+}
+
+// a short flash in the card's color when its player arrives
+Widget _flash(int delay, Color color, Widget card) => Stack(clipBehavior: Clip.none, children: [
+      card,
+      Positioned.fill(
+          child: IgnorePointer(
+              child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: 1),
+                  duration: Duration(milliseconds: delay + 700),
+                  curve: Interval(delay / (delay + 700), 1),
+                  builder: (_, v, __) {
+                    final a = v <= 0 ? 0.0 : sin(v * pi).clamp(0.0, 1.0);
+                    return DecoratedBox(
+                        decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(20),
+                            color: color.withValues(alpha: .45 * a),
+                            boxShadow: [BoxShadow(color: color.withValues(alpha: a), blurRadius: 50, spreadRadius: 6)]));
+                  }))),
+    ]);
+
+// the room opens behind a bar of light that crosses the screen
+Route<void> _roomRoute(Widget room) => PageRouteBuilder<void>(
+    transitionDuration: const Duration(milliseconds: 650),
+    pageBuilder: (_, __, ___) => room,
+    transitionsBuilder: (context, a, _, child) {
+      final width = MediaQuery.sizeOf(context).width;
+      return Stack(children: [
+        FadeTransition(opacity: CurvedAnimation(parent: a, curve: const Interval(.25, .75)), child: child),
+        AnimatedBuilder(
+            animation: a,
+            builder: (_, __) => a.isCompleted || a.isDismissed
+                ? const SizedBox.shrink()
+                : Positioned(
+                    top: 0,
+                    bottom: 0,
+                    left: -220 + (width + 440) * Curves.easeInOut.transform(a.value) - 110,
+                    width: 220,
+                    child: const IgnorePointer(
+                        child: DecoratedBox(
+                            decoration: BoxDecoration(
+                                gradient: LinearGradient(colors: [
+                      Color(0x009B4DFF),
+                      Color(0xCC9B4DFF),
+                      Color(0xFFFFFFFF),
+                      Color(0xCC27D9FF),
+                      Color(0x0027D9FF),
+                    ])))))),
+      ]);
+    });
+
+// repeats from 0 to 1 and rebuilds only what it draws
+class _Loop extends StatefulWidget {
+  const _Loop(this.ms, this.builder, {this.child});
+  final int ms;
+  final Widget? child;
+  final Widget Function(double t, Widget? child) builder;
+  @override
+  State<_Loop> createState() => _LoopState();
+}
+
+class _LoopState extends State<_Loop> with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: Duration(milliseconds: widget.ms))..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+      child: AnimatedBuilder(animation: _c, child: widget.child, builder: (_, c) => widget.builder(_c.value, c)));
+}
+
+// a ring of light turning on the floor under the player's own card
+class _Ring extends CustomPainter {
+  _Ring(this.t, this.color);
+  final double t;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size s) {
+    final oval = Offset.zero & s;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawOval(
+        oval,
+        paint
+          ..strokeWidth = 3
+          ..color = color.withValues(alpha: .45));
+    for (final half in const [0.0, pi]) {
+      final start = t * 2 * pi + half;
+      canvas.drawArc(
+          oval,
+          start,
+          1.1,
+          false,
+          paint
+            ..strokeWidth = 12
+            ..color = color.withValues(alpha: .35));
+      canvas.drawArc(
+          oval,
+          start,
+          1.1,
+          false,
+          paint
+            ..strokeWidth = 4
+            ..color = Colors.white);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Ring old) => old.t != t || old.color != color;
+}
+
+// the small crown of the room owner
+class _Crown extends CustomPainter {
+  const _Crown();
+
+  @override
+  void paint(Canvas canvas, Size s) {
+    final w = s.width, h = s.height;
+    final shape = Path()
+      ..moveTo(w * .1, h)
+      ..lineTo(0, h * .2)
+      ..lineTo(w * .28, h * .55)
+      ..lineTo(w * .5, 0)
+      ..lineTo(w * .72, h * .55)
+      ..lineTo(w, h * .2)
+      ..lineTo(w * .9, h)
+      ..close();
+    canvas.drawPath(shape, Paint()..color = _gold);
+    canvas.drawPath(
+        shape,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..color = const Color(0xFFFFF1A8));
+  }
+
+  @override
+  bool shouldRepaint(_Crown old) => false;
+}
+
+// a soft sound when a card arrives
+class _Chime extends StatefulWidget {
+  const _Chime(this.delay, this.child);
+  final int delay;
+  final Widget child;
+  @override
+  State<_Chime> createState() => _ChimeState();
+}
+
+class _ChimeState extends State<_Chime> {
+  Timer? _timer;
+  AudioPlayer? _player;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(Duration(milliseconds: widget.delay), () {
+      final player = _player = AudioPlayer();
+      player.play(AssetSource('sfx/arrive.wav'), volume: .35).catchError((Object _) {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _player?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+// big glowing 3, 2, 1 before the match
+void _countdown(BuildContext context) => showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    barrierColor: Colors.transparent,
+    pageBuilder: (_, __, ___) => const _Count());
+
+class _Count extends StatefulWidget {
+  const _Count();
+  @override
+  State<_Count> createState() => _CountState();
+}
+
+class _CountState extends State<_Count> with SingleTickerProviderStateMixin {
+  static const _steps = ['3', '2', '1', 'GO!'];
+  static const _glows = [Color(0xFFFF2FB3), Color(0xFF9B4DFF), Color(0xFF27D9FF), Color(0xFF35E84A)];
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 4800));
+  final _player = AudioPlayer();
+  int _step = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    _c.addListener(_tick);
+    _c.forward().then((_) {
+      if (mounted) Navigator.pop(context);
+    });
+  }
+
+  // one sound with every new number
+  void _tick() {
+    final now = min(3, (_c.value * 4.8).floor());
+    if (now == _step) return;
+    _step = now;
+    HapticFeedback.mediumImpact();
+    _player
+        .stop()
+        .then((_) => _player.play(AssetSource('sfx/arrive.wav'), volume: .6))
+        .catchError((Object _) {});
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    _player.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+      animation: _c,
+      builder: (_, __) {
+        final time = _c.value * 4.8;
+        final i = min(3, time.floor());
+        final v = (time - i).clamp(0.0, 1.0);
+        final glow = _glows[i];
+        // after GO! the dark opens like a gate of light
+        final gate = Curves.easeInCubic.transform(((time - 4) / .8).clamp(0.0, 1.0));
+        return Stack(children: [
+          Positioned.fill(child: CustomPaint(painter: _Gate(gate))),
+          if (time < 4)
+            Center(
+                child: Opacity(
+                    opacity: v < .75 ? 1 : (1 - v) * 4,
+                    child: Transform.scale(
+                        scale: 1.7 - .7 * Curves.easeOutBack.transform((v * 2.5).clamp(0.0, 1.0)),
+                        child: Text(_steps[i],
+                            style: _s(MediaQuery.sizeOf(context).height * .45).copyWith(shadows: [
+                              Shadow(color: glow, blurRadius: 30),
+                              Shadow(color: glow, blurRadius: 80),
+                            ]))))),
+        ]);
+      });
+}
+
+class _Gate extends CustomPainter {
+  _Gate(this.open);
+  final double open;
+
+  @override
+  void paint(Canvas canvas, Size s) {
+    final center = s.center(Offset.zero);
+    final radius = open * sqrt(s.width * s.width + s.height * s.height) / 2;
+    canvas.drawPath(
+        Path()
+          ..fillType = PathFillType.evenOdd
+          ..addRect(Offset.zero & s)
+          ..addOval(Rect.fromCircle(center: center, radius: radius)),
+        Paint()..color = const Color(0xCC030818));
+    if (open <= 0) return;
+    for (final (width, color) in const [
+      (60.0, Color(0x339B4DFF)),
+      (30.0, Color(0x669B4DFF)),
+      (14.0, Color(0xCC27D9FF)),
+      (4.0, Colors.white),
+    ]) {
+      canvas.drawCircle(
+          center,
+          radius,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = width
+            ..color = color);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Gate old) => old.open != open;
 }
 
 class _Lobby extends StatelessWidget {
@@ -329,53 +623,108 @@ class _Lobby extends StatelessWidget {
 
   static const _bots = [('VIPER', 1), ('GHOST', 2), ('NOVA', 3), ('REAPER', 4)];
 
-  Widget _player(int number, String name, int gun, Color color, double w, double h, bool mirror) => SizedBox(
+  // the card picture itself, with number, name and weapon placed on it
+  Widget _player(int number, String name, int gun, int skin, double w, double h, {required int rank, bool host = false}) => SizedBox(
       width: w,
       height: h,
-      child: CustomPaint(
-          painter: _Neon(color, header: true, mirror: mirror),
-          child: Column(children: [
-            SizedBox(height: h * .31, child: Center(child: FittedBox(child: Text('$number', style: _s(h * .2))))),
-            Container(
-                height: h * .13,
-                width: w,
-                margin: const EdgeInsets.symmetric(horizontal: 4),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                color: const Color(0xD9080522),
-                child: FittedBox(fit: BoxFit.scaleDown, child: Text(name, style: _s(h * .075)))),
-            Expanded(
-                child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
-                    child: Image.asset('assets/weapons/w${gun + 1}.png', fit: BoxFit.contain))),
-            SizedBox(height: h * .1),
-          ])));
+      child: Stack(clipBehavior: Clip.none, children: [
+        Positioned.fill(child: _art('card${skin + 1}', w, h, 322, 504)),
+        Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: h * .28,
+            child: Center(child: Text('$number', style: _s(h * .17)))),
+        // avatar in a frame of the rank's color
+        Positioned(
+            left: w * .05,
+            top: h * .17,
+            width: h * .1,
+            height: h * .1,
+            child: DecoratedBox(
+                decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: const Color(0xE60A0A2A),
+                    border: Border.all(color: ranks.colors[rank], width: 4),
+                    boxShadow: [BoxShadow(color: ranks.colors[rank], blurRadius: 10)]),
+                child: Icon(Icons.person, color: Colors.white, size: h * .065))),
+        Positioned(right: w * .04, top: h * .012, child: ranks.badge(rank, h * .09)),
+        Positioned(
+            left: 12,
+            right: 12,
+            top: h * .285,
+            height: h * .115,
+            child: Center(
+                child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (host) ...[
+                        CustomPaint(size: Size(h * .08, h * .058), painter: const _Crown()),
+                        const SizedBox(width: 8),
+                      ],
+                      Text(name, style: _s(h * .072, host ? _gold : Colors.white)),
+                    ])))),
+        Positioned(
+            left: 16,
+            right: 16,
+            top: h * .44,
+            bottom: h * .12,
+            child: _Loop(
+                2600,
+                (t, gunImage) =>
+                    Transform.translate(offset: Offset(0, h * .025 * sin(t * 2 * pi + number)), child: gunImage),
+                child: Transform.rotate(
+                    angle: -.45, child: Image.asset('assets/weapons/w${gun + 1}.png', fit: BoxFit.contain)))),
+      ]));
 
-  Widget _waiting(Color color, double w, double h, bool mirror) => SizedBox(
+  Widget _waiting(int skin, double w, double h) => SizedBox(
       width: w,
       height: h,
-      child: CustomPaint(
-          painter: _Neon(color, header: false, mirror: mirror),
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Stack(alignment: Alignment.center, children: [
-              Icon(Icons.hexagon_outlined, color: color, size: w * .46),
-              Icon(Icons.hourglass_top, color: Colors.white, size: w * .18),
-            ]),
-            const SizedBox(height: 10),
-            Text('WAITING', style: _s(w * .1)),
-          ])));
+      child: Stack(clipBehavior: Clip.none, children: [
+        Positioned.fill(child: _art('card${skin + 1}', w, h, 322, 504)),
+        Positioned(
+            left: 0,
+            right: 0,
+            top: h * .44,
+            bottom: h * .08,
+            child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(children: [
+                  Icon(Icons.hourglass_top, color: Colors.white, size: w * .3),
+                  const SizedBox(height: 10),
+                  _Loop(
+                      1600,
+                      (t, _) => Row(mainAxisSize: MainAxisSize.min, children: [
+                            Text('WAITING', style: _s(w * .11)),
+                            for (var d = 1; d <= 3; d++)
+                              Opacity(opacity: (t * 4).floor() >= d ? 1 : 0, child: Text('.', style: _s(w * .11))),
+                          ])),
+                ]))),
+      ]));
 
-  Widget _card(int i, double w, double h, bool mirror) {
-    final color = mode == 'TEAMS' ? _colors[i < firstTeam ? 1 : 2] : _colors[i % _colors.length];
+  int _skin(int i) => mode == 'TEAMS' ? (i < firstTeam ? 1 : 2) : i % 6;
+
+  Widget _card(int i, double w, double h) {
+    final skin = _skin(i);
     if (i == 0) {
-      return ListenableBuilder(
-          listenable: profile,
-          builder: (_, __) => _player(1, profile.name, profile.weapon, color, w, h, mirror));
+      return Stack(clipBehavior: Clip.none, children: [
+        Positioned(
+            left: -16,
+            right: -16,
+            bottom: -40,
+            height: 58,
+            child: _Loop(3000, (t, _) => CustomPaint(painter: _Ring(t, _tints[skin])))),
+        ListenableBuilder(
+            listenable: Listenable.merge([profile, progress]),
+            builder: (_, __) =>
+                _player(1, profile.name, profile.weapon, skin, w, h, rank: progress.rank, host: true)),
+      ]);
     }
     if (i <= bots) {
       final (name, gun) = _bots[i - 1];
-      return _player(i + 1, name, gun, color, w, h, mirror);
+      return _player(i + 1, name, gun, skin, w, h, rank: gun);
     }
-    return _waiting(color, w, h, mirror);
+    return _waiting(skin, w, h);
   }
 
   // each card arrives a little after the one before it
@@ -390,23 +739,38 @@ class _Lobby extends StatelessWidget {
   Widget build(BuildContext context) {
     final rows = count <= 6 ? 1 : 2;
     final columns = rows == 1 ? count : (count / 2).ceil();
-    final w = rows == 1 ? min(310.0, (1600 - 26.0 * (columns - 1)) / columns) : 232.0;
-    final h = rows == 1 ? min(520.0, w * 1.75) : 340.0;
+    final w = rows == 1 ? min(300.0, (1600 - 24.0 * (columns - 1)) / columns) : 200.0;
+    final h = rows == 1 ? w * 504 / 322 : 200.0 * 504 / 322;
     return _page(Stack(children: [
+      const Positioned.fill(child: _Ambient()),
+      Positioned(
+          left: 686,
+          bottom: rows == 1 ? 26 : 4,
+          width: 300,
+          height: rows == 1 ? 88 : 60,
+          child: GestureDetector(
+              onTap: () => _countdown(context),
+              child: Container(
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: _cyan, width: 3),
+                      gradient: const LinearGradient(colors: [Color(0xFF9B4DFF), Color(0xFF1E5BFF)]),
+                      boxShadow: const [BoxShadow(color: Color(0xAA9B4DFF), blurRadius: 30)]),
+                  child: Text('START', style: _s(rows == 1 ? 46 : 34))))),
       Positioned(
           left: 44,
           top: 40,
           child: Row(children: [
-            _button(const Icon(Icons.chevron_left, color: Colors.white, size: 60), () => Navigator.pop(context),
-                w: 92, h: 84),
-            const SizedBox(width: 26),
+            const _Back(),
+            const SizedBox(width: 30),
             SizedBox(
-                width: 340,
+                width: 360,
                 height: 84,
-                child: _frame(
-                    edge: _colors[0],
-                    cut: 22,
-                    Center(child: Text(code, style: _s(40))))),
+                child: Stack(clipBehavior: Clip.none, children: [
+                  Positioned.fill(child: _art('code', 360, 84, 1268, 296)),
+                  Center(child: Text(code, style: _s(40))),
+                ])),
           ])),
       Positioned(
           right: 56,
@@ -420,9 +784,13 @@ class _Lobby extends StatelessWidget {
           top: rows == 1 ? 90 : 150,
           child: Center(
               child: SizedBox(
-                  width: columns * w + 26 * (columns - 1),
-                  child: Wrap(alignment: WrapAlignment.center, spacing: 26, runSpacing: 30, children: [
-                    for (var i = 0; i < count; i++) _slide(i, _card(i, w, h, rows == 1)),
+                  width: columns * w + 24 * (columns - 1),
+                  child: Wrap(alignment: WrapAlignment.center, spacing: 24, runSpacing: 30, children: [
+                    for (var i = 0; i < count; i++)
+                      _Chime(
+                          180 * i + 250,
+                          _slide(i,
+                              i <= bots ? _flash(450 + 180 * i, _tints[_skin(i)], _card(i, w, h)) : _card(i, w, h))),
                   ])))),
     ]));
   }
@@ -603,10 +971,7 @@ class Armory extends StatelessWidget {
   Widget build(BuildContext context) => _page(ListenableBuilder(
       listenable: Listenable.merge([profile, progress]),
       builder: (_, __) => Stack(children: [
-            Positioned(
-                left: 36,
-                top: 30,
-                child: _button(const Icon(Icons.chevron_left, color: Colors.white, size: 58), () => Navigator.pop(context))),
+            const Positioned(left: 44, top: 36, child: _Back()),
             Positioned(left: 0, right: 0, top: 42, child: Center(child: Text('ARMORY', style: _s(60)))),
             Positioned.fill(
                 top: 150,
