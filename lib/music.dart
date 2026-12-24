@@ -42,7 +42,7 @@ class MenuMusic extends StatefulWidget {
 class _MenuMusicState extends State<MenuMusic> with WidgetsBindingObserver {
   final _player = AudioPlayer();
   bool _front = true;
-  double get _level => settings.music * .5;
+  double get _level => settings.music * .25;
 
   @override
   void initState() {
