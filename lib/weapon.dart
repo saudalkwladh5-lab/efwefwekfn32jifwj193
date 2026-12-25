@@ -6,7 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-// The 3D pistol is drawn by the phone itself; here are only the buttons, ammo and flash
+// The pistol is made of pictures (same on iOS and Android), with the buttons, ammo and flash
 class WeaponLayer extends StatefulWidget {
   const WeaponLayer({super.key});
   @override
@@ -15,23 +15,19 @@ class WeaponLayer extends StatefulWidget {
 
 class _WeaponLayerState extends State<WeaponLayer> {
   static const magazine = 12;
-  // how long the 'fire' and 'reload' clips of the model last
+  // how long to wait between two shots
   static const shot = Duration(milliseconds: 500);
-  static const refill = Duration(milliseconds: 1800);
-  // time of one picture of the iOS reload (25 ms = 40 per second)
+  // time of one picture of the reload (25 ms = 40 per second)
   static const frameMs = 25;
-  // where the muzzle is, as a part of the screen height
-  static const muzzle = 0.556;
   // height of the weapon picture, as a part of the screen height (bigger = larger)
   static const photoHeight = 0.62;
   // where the muzzle of the picture is, as a part of the screen height
   static const tip = 0.405;
 
-  MethodChannel? channel;
   int ammo = magazine;
   bool busy = false, flash = false;
   Timer? next, flashOff;
-  // the iOS weapon: the aiming picture and the reload animation, both inside pistol_ios.bin
+  // the weapon: the aiming picture and the reload animation, both inside pistol_ios.bin
   Uint8List? aiming;
   ui.Codec? reloadFrames;
   ui.Image? frame;
@@ -39,7 +35,7 @@ class _WeaponLayerState extends State<WeaponLayer> {
   @override
   void initState() {
     super.initState();
-    if (defaultTargetPlatform == TargetPlatform.iOS) load();
+    load();
   }
 
   Future<void> load() async {
@@ -73,26 +69,10 @@ class _WeaponLayerState extends State<WeaponLayer> {
     last?.dispose();
   }
 
-  void created(int id) => channel = MethodChannel('phantom_weapon_$id');
-
-  Future<bool> play(String clip) async {
-    // on iOS the weapon is a picture, so there is no native clip to wait for
-    if (defaultTargetPlatform == TargetPlatform.iOS) return true;
-    try {
-      return await channel?.invokeMethod<bool>('play', {'clip': clip}) ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
-
   Future<void> fire() async {
     if (busy) return;
     if (ammo == 0) return reload();
     busy = true;
-    if (!await play('fire') || !mounted) {
-      busy = false;
-      return;
-    }
     HapticFeedback.mediumImpact();
     setState(() {
       ammo--;
@@ -108,21 +88,10 @@ class _WeaponLayerState extends State<WeaponLayer> {
   Future<void> reload() async {
     if (busy || ammo == magazine) return;
     busy = true;
-    if (!await play('reload') || !mounted) {
-      busy = false;
-      return;
-    }
-    if (defaultTargetPlatform == TargetPlatform.iOS) {
-      await animateReload();
-      if (!mounted) return;
-      busy = false;
-      setState(() => ammo = magazine);
-      return;
-    }
-    next = Timer(refill, () {
-      busy = false;
-      setState(() => ammo = magazine);
-    });
+    await animateReload();
+    if (!mounted) return;
+    busy = false;
+    setState(() => ammo = magazine);
   }
 
   @override
@@ -188,23 +157,13 @@ class _WeaponLayerState extends State<WeaponLayer> {
 
   @override
   Widget build(BuildContext context) {
-    final ios = defaultTargetPlatform == TargetPlatform.iOS;
-    if (!ios && defaultTargetPlatform != TargetPlatform.android) return const SizedBox.shrink();
     return Stack(fit: StackFit.expand, children: [
-      if (ios)
-        photo(MediaQuery.sizeOf(context))
-      else
-        // touches pass through, so tapping the floor still places the drones
-        IgnorePointer(
-            child: AndroidView(
-                viewType: 'phantom_weapon_view',
-                hitTestBehavior: PlatformViewHitTestBehavior.transparent,
-                onPlatformViewCreated: created)),
+      photo(MediaQuery.sizeOf(context)),
       if (flash)
         IgnorePointer(
             child: Transform.translate(
                 // from the middle of the screen to the tip of the barrel
-                offset: (ios ? const Offset(.084, tip - .5) : const Offset(0, muzzle - .5)) *
+                offset: const Offset(.084, tip - .5) *
                     MediaQuery.sizeOf(context).height,
                 child: const Center(
                 child: SizedBox(
