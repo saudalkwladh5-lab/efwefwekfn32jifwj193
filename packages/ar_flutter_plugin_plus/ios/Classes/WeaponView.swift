@@ -71,7 +71,7 @@ class WeaponView: NSObject, FlutterPlatformView, SCNSceneRendererDelegate {
     private let root = SCNNode()
     // where the weapon rests: right of the white circle, turned so all of it shows
     private let pivot = SIMD3<Float>(0, 0.2, 8.13)
-    private let offset = SIMD3<Float>(-7.2, -1.7, 4)
+    private let offset = SIMD3<Float>(-7.2, 0.5, 4)
     private let flash = SCNNode()
     private let sun = SCNNode()
     private let rim = SCNNode()
