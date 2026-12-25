@@ -1,6 +1,7 @@
 import Flutter
 import UIKit
 import SceneKit
+import ARKit
 import CoreMotion
 
 class WeaponViewFactory: NSObject, FlutterPlatformViewFactory {
@@ -72,6 +73,12 @@ class WeaponView: NSObject, FlutterPlatformView, SCNSceneRendererDelegate {
     private let pivot = SIMD3<Float>(0, 0.2, 8.13)
     private let offset = SIMD3<Float>(-7.2, -1.7, 4)
     private let flash = SCNNode()
+    private let sun = SCNNode()
+    private let rim = SCNNode()
+    // the camera view under this one, asked how bright the room is
+    private weak var arView: ARSCNView?
+    private var lightTick = 0
+    private var roomLight: CGFloat = 1
 
     private var parts: [PartData] = []
     private var nodes: [SCNNode] = []
@@ -130,6 +137,7 @@ class WeaponView: NSObject, FlutterPlatformView, SCNSceneRendererDelegate {
             motion.gyroUpdateInterval = 1.0 / 60
             motion.startGyroUpdates(to: .main) { [weak self] data, _ in
                 guard let self = self, let rate = data?.rotationRate else { return }
+                self.matchRoomLight()
                 let orientation = self.sceneView.window?.windowScene?.interfaceOrientation
                 let side: Float = orientation == .landscapeLeft ? -1 : 1
                 self.lock.lock()
@@ -139,6 +147,27 @@ class WeaponView: NSObject, FlutterPlatformView, SCNSceneRendererDelegate {
                 self.lock.unlock()
             }
         }
+    }
+
+    private func findCamera(_ view: UIView) -> ARSCNView? {
+        if let found = view as? ARSCNView { return found }
+        for child in view.subviews {
+            if let found = findCamera(child) { return found }
+        }
+        return nil
+    }
+
+    // follow the room's light, so the black gloves keep their shape in a bright room
+    private func matchRoomLight() {
+        lightTick += 1
+        if lightTick % 10 != 0 { return }
+        if arView == nil, let window = sceneView.window { arView = findCamera(window) }
+        guard let ambient = arView?.session.currentFrame?.lightEstimate?.ambientIntensity else { return }
+        let wanted = max(CGFloat(0.7), min(CGFloat(1.5), ambient / 1000))
+        roomLight += (wanted - roomLight) * 0.3
+        sun.light?.intensity = 800 * roomLight
+        rim.light?.intensity = 700 + 600 * max(CGFloat(0), roomLight - 1)
+        sceneView.scene?.lightingEnvironment.intensity = 1.3 * (0.4 + 0.6 * roomLight)
     }
 
     func view() -> UIView {
@@ -170,7 +199,6 @@ class WeaponView: NSObject, FlutterPlatformView, SCNSceneRendererDelegate {
         scene.lightingEnvironment.contents = sky()
         scene.lightingEnvironment.intensity = 1.3
 
-        let sun = SCNNode()
         sun.light = SCNLight()
         sun.light?.type = .directional
         sun.light?.color = UIColor(red: 1, green: 0.97, blue: 0.93, alpha: 1)
@@ -179,7 +207,6 @@ class WeaponView: NSObject, FlutterPlatformView, SCNSceneRendererDelegate {
         scene.rootNode.addChildNode(sun)
 
         // a white light from the side, so the black leather shines
-        let rim = SCNNode()
         rim.light = SCNLight()
         rim.light?.type = .directional
         rim.light?.color = UIColor.white
