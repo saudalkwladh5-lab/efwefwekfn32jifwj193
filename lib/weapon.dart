@@ -25,8 +25,9 @@ class _WeaponLayerState extends State<WeaponLayer> {
 
   MethodChannel? channel;
   int ammo = magazine;
-  bool busy = false, flash = false, lowered = false;
-  Timer? next, flashOff, raise;
+  bool busy = false, flash = false, lowered = false, reloading = false;
+  Timer? next, flashOff;
+  final steps = <Timer>[];
 
   void created(int id) => channel = MethodChannel('phantom_weapon_$id');
 
@@ -67,10 +68,18 @@ class _WeaponLayerState extends State<WeaponLayer> {
       busy = false;
       return;
     }
-    // the picture drops out of view while loading, then comes back up
+    // on iOS: drop, come back holding the magazine, drop again, return to aiming.
+    // The picture is swapped only while it is off the screen.
+    void step(int ms, bool down, bool magazineInHand) =>
+        steps.add(Timer(Duration(milliseconds: ms), () => setState(() {
+              lowered = down;
+              reloading = magazineInHand;
+            })));
+    steps.clear();
     setState(() => lowered = true);
-    raise = Timer(const Duration(milliseconds: 1400),
-        () => setState(() => lowered = false));
+    step(250, false, true);
+    step(1350, true, true);
+    step(1600, false, false);
     next = Timer(refill, () {
       busy = false;
       setState(() => ammo = magazine);
@@ -81,7 +90,9 @@ class _WeaponLayerState extends State<WeaponLayer> {
   void dispose() {
     next?.cancel();
     flashOff?.cancel();
-    raise?.cancel();
+    for (final t in steps) {
+      t.cancel();
+    }
     super.dispose();
   }
 
@@ -111,7 +122,7 @@ class _WeaponLayerState extends State<WeaponLayer> {
               border: Border.all(color: Colors.white, width: 1.5)),
           child: const CustomPaint(size: Size(46, 46), painter: _Bullet())));
 
-  // the 1536 x 1024 picture, placed so that the muzzle sits under the flash
+  // two 1536 x 1024 pictures, one above the other (aiming, reloading), placed so that the muzzle sits under the flash
   Widget photo(Size screen) {
     final s = photoHeight * screen.height / 1024;
     return Positioned(
@@ -124,11 +135,16 @@ class _WeaponLayerState extends State<WeaponLayer> {
                 offset: flash
                     ? const Offset(.012, .03)
                     : lowered
-                        ? const Offset(0, .9)
+                        ? const Offset(0, 1.1)
                         : Offset.zero,
-                duration: Duration(milliseconds: lowered ? 300 : 80),
-                child: Image.asset('assets/models/pistol_ios.bin',
-                    fit: BoxFit.fill, gaplessPlayback: true))));
+                duration: Duration(milliseconds: flash ? 80 : 200),
+                child: ClipRect(
+                    child: OverflowBox(
+                        alignment: reloading ? Alignment.bottomCenter : Alignment.topCenter,
+                        minHeight: 2048 * s,
+                        maxHeight: 2048 * s,
+                        child: Image.asset('assets/models/pistol_ios.bin',
+                            fit: BoxFit.fill, gaplessPlayback: true))))));
   }
 
   @override
