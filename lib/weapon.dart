@@ -19,17 +19,12 @@ class _WeaponLayerState extends State<WeaponLayer> {
   static const shot = Duration(milliseconds: 500);
   // time of one picture of the reload (25 ms = 40 per second)
   static const frameMs = 25;
-  // height of the weapon picture, as a part of the screen height (bigger = larger)
-  static const photoHeight = 0.62;
-  // where the muzzle of the picture is, as a part of the screen height
-  static const tip = 0.405;
-
   int ammo = magazine;
   bool busy = false, flash = false;
   Timer? next, flashOff;
-  // the weapon: the aiming picture and the reload animation, both inside pistol_ios.bin
-  Uint8List? aiming;
-  ui.Codec? reloadFrames;
+  // the weapon: one animated picture inside pistol_ios.bin. Its first picture is the aiming pose,
+  // so aiming and reloading have exactly the same colours and size
+  ui.Codec? weaponFrames;
   ui.Image? frame;
 
   @override
@@ -40,33 +35,32 @@ class _WeaponLayerState extends State<WeaponLayer> {
 
   Future<void> load() async {
     final data = await rootBundle.load('assets/models/pistol_ios.bin');
-    final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
-    // 4 bytes: size of the aiming PNG, then the PNG, then an animated WebP
-    final end = 4 + data.getUint32(0, Endian.little);
-    if (!mounted) return;
-    setState(() => aiming = Uint8List.sublistView(bytes, 4, end));
-    final codec = await ui.instantiateImageCodec(Uint8List.sublistView(bytes, end));
+    final codec = await ui.instantiateImageCodec(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
     if (!mounted) return codec.dispose();
-    reloadFrames = codec;
+    weaponFrames = codec;
+    show((await codec.getNextFrame()).image);
   }
 
-  // shows every picture once, so the next reload starts from the first one again
+  void show(ui.Image picture) {
+    if (!mounted) return picture.dispose();
+    final old = frame;
+    setState(() => frame = picture);
+    old?.dispose();
+  }
+
+  // plays all the pictures once; the last one asked for is the first again (the aiming pose)
   Future<void> animateReload() async {
-    final codec = reloadFrames;
+    final codec = weaponFrames;
     if (codec == null) return;
     final clock = Stopwatch()..start();
-    for (var i = 0; i < codec.frameCount; i++) {
+    for (var i = 1; i <= codec.frameCount; i++) {
       final picture = (await codec.getNextFrame()).image;
       final wait = i * frameMs - clock.elapsedMilliseconds;
       if (wait > 0) await Future.delayed(Duration(milliseconds: wait));
       if (!mounted) return picture.dispose();
-      final old = frame;
-      setState(() => frame = picture);
-      old?.dispose();
+      show(picture);
     }
-    final last = frame;
-    setState(() => frame = null);
-    last?.dispose();
   }
 
   Future<void> fire() async {
@@ -98,7 +92,7 @@ class _WeaponLayerState extends State<WeaponLayer> {
   void dispose() {
     next?.cancel();
     flashOff?.cancel();
-    reloadFrames?.dispose();
+    weaponFrames?.dispose();
     frame?.dispose();
     super.dispose();
   }
@@ -129,30 +123,20 @@ class _WeaponLayerState extends State<WeaponLayer> {
               border: Border.all(color: Colors.white, width: 1.5)),
           child: const CustomPaint(size: Size(46, 46), painter: _Bullet())));
 
-  // the 1536 x 1024 aiming picture, placed so that the muzzle sits under the flash;
-  // the reload pictures are larger (1856 x 1280) and start 160 to the left and 256 above it
+  // placed as in the 1672 x 941 design picture, whose aiming mark (785, 477) is the middle of the screen.
+  // The kept part of that picture starts at (200, 330) and is 1250 x 612
   Widget photo(Size screen) {
-    final s = photoHeight * screen.height / 1024;
+    final u = screen.height / 941;
     return Positioned(
-        left: screen.width / 2 + .084 * screen.height - 660 * s,
-        top: tip * screen.height - 40 * s,
-        width: 1536 * s,
-        height: 1024 * s,
+        left: screen.width / 2 + (200 - 785) * u,
+        top: screen.height / 2 + (330 - 477) * u,
+        width: 1250 * u,
+        height: 612 * u,
         child: IgnorePointer(
             child: AnimatedSlide(
-                offset: flash ? const Offset(.012, .03) : Offset.zero,
+                offset: flash ? const Offset(.008, .025) : Offset.zero,
                 duration: const Duration(milliseconds: 80),
-                child: Stack(clipBehavior: Clip.none, fit: StackFit.expand, children: [
-                  if (frame != null)
-                    Positioned(
-                        left: -160 * s,
-                        top: -256 * s,
-                        width: 1856 * s,
-                        height: 1280 * s,
-                        child: RawImage(image: frame, fit: BoxFit.fill))
-                  else if (aiming != null)
-                    Image.memory(aiming!, fit: BoxFit.fill, gaplessPlayback: true),
-                ]))));
+                child: RawImage(image: frame, fit: BoxFit.fill))));
   }
 
   @override
@@ -163,7 +147,7 @@ class _WeaponLayerState extends State<WeaponLayer> {
         IgnorePointer(
             child: Transform.translate(
                 // from the middle of the screen to the tip of the barrel
-                offset: const Offset(.084, tip - .5) *
+                offset: const Offset((893 - 785) / 941, (515 - 477) / 941) *
                     MediaQuery.sizeOf(context).height,
                 child: const Center(
                 child: SizedBox(
