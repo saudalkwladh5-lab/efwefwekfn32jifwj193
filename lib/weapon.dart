@@ -18,15 +18,21 @@ class _WeaponLayerState extends State<WeaponLayer> {
   static const refill = Duration(milliseconds: 1800);
   // where the muzzle is, as a part of the screen height
   static const muzzle = 0.556;
+  // height of the weapon picture, as a part of the screen height (bigger = larger)
+  static const photoHeight = 0.62;
+  // where the muzzle of the picture is, as a part of the screen height
+  static const tip = 0.405;
 
   MethodChannel? channel;
   int ammo = magazine;
-  bool busy = false, flash = false;
-  Timer? next, flashOff;
+  bool busy = false, flash = false, lowered = false;
+  Timer? next, flashOff, raise;
 
   void created(int id) => channel = MethodChannel('phantom_weapon_$id');
 
   Future<bool> play(String clip) async {
+    // on iOS the weapon is a picture, so there is no native clip to wait for
+    if (defaultTargetPlatform == TargetPlatform.iOS) return true;
     try {
       return await channel?.invokeMethod<bool>('play', {'clip': clip}) ?? false;
     } catch (_) {
@@ -61,6 +67,10 @@ class _WeaponLayerState extends State<WeaponLayer> {
       busy = false;
       return;
     }
+    // the picture drops out of view while loading, then comes back up
+    setState(() => lowered = true);
+    raise = Timer(const Duration(milliseconds: 1400),
+        () => setState(() => lowered = false));
     next = Timer(refill, () {
       busy = false;
       setState(() => ammo = magazine);
@@ -71,6 +81,7 @@ class _WeaponLayerState extends State<WeaponLayer> {
   void dispose() {
     next?.cancel();
     flashOff?.cancel();
+    raise?.cancel();
     super.dispose();
   }
 
@@ -100,27 +111,45 @@ class _WeaponLayerState extends State<WeaponLayer> {
               border: Border.all(color: Colors.white, width: 1.5)),
           child: const CustomPaint(size: Size(46, 46), painter: _Bullet())));
 
+  // the 1536 x 1024 picture, placed so that the muzzle sits under the flash
+  Widget photo(Size screen) {
+    final s = photoHeight * screen.height / 1024;
+    return Positioned(
+        left: screen.width / 2 + .084 * screen.height - 660 * s,
+        top: tip * screen.height - 40 * s,
+        width: 1536 * s,
+        height: 1024 * s,
+        child: IgnorePointer(
+            child: AnimatedSlide(
+                offset: flash
+                    ? const Offset(.012, .03)
+                    : lowered
+                        ? const Offset(0, .9)
+                        : Offset.zero,
+                duration: Duration(milliseconds: lowered ? 300 : 80),
+                child: Image.asset('assets/models/pistol_ios.bin',
+                    fit: BoxFit.fill, gaplessPlayback: true))));
+  }
+
   @override
   Widget build(BuildContext context) {
     final ios = defaultTargetPlatform == TargetPlatform.iOS;
     if (!ios && defaultTargetPlatform != TargetPlatform.android) return const SizedBox.shrink();
     return Stack(fit: StackFit.expand, children: [
-      // touches pass through, so tapping the floor still places the drones
-      IgnorePointer(
-          child: ios
-              ? UiKitView(
-                  viewType: 'phantom_weapon_view',
-                  hitTestBehavior: PlatformViewHitTestBehavior.transparent,
-                  onPlatformViewCreated: created)
-              : AndroidView(
-                  viewType: 'phantom_weapon_view',
-                  hitTestBehavior: PlatformViewHitTestBehavior.transparent,
-                  onPlatformViewCreated: created)),
+      if (ios)
+        photo(MediaQuery.sizeOf(context))
+      else
+        // touches pass through, so tapping the floor still places the drones
+        IgnorePointer(
+            child: AndroidView(
+                viewType: 'phantom_weapon_view',
+                hitTestBehavior: PlatformViewHitTestBehavior.transparent,
+                onPlatformViewCreated: created)),
       if (flash)
         IgnorePointer(
             child: Transform.translate(
                 // from the middle of the screen to the tip of the barrel
-                offset: (ios ? const Offset(.084, .056) : const Offset(0, muzzle - .5)) *
+                offset: (ios ? const Offset(.084, tip - .5) : const Offset(0, muzzle - .5)) *
                     MediaQuery.sizeOf(context).height,
                 child: const Center(
                 child: SizedBox(
