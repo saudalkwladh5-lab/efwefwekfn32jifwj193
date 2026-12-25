@@ -1,6 +1,7 @@
 import 'package:camera/camera.dart';
 import 'package:material_ui/material_ui.dart';
 import 'crosshair.dart';
+import 'hud.dart';
 import 'settings.dart';
 import 'weapon.dart';
 
@@ -68,13 +69,7 @@ class _TestMatchState extends State<TestMatch> {
             Center(
                 child: Text(tr('تعذر تشغيل الكاميرا', 'Could not start the camera'),
                     style: const TextStyle(color: Colors.white))),
-          Positioned(
-              top: 12,
-              left: 12,
-              child: SafeArea(
-                  child: IconButton.filled(
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.close)))),
+          const Positioned.fill(child: MatchHud()),
         ]));
   }
 }

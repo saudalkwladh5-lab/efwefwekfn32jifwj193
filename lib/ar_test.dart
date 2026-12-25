@@ -19,6 +19,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
 import 'aim.dart';
 import 'fallback.dart';
+import 'hud.dart';
 import 'menu.dart';
 import 'music.dart';
 import 'progress.dart';
@@ -38,13 +39,7 @@ Future<void> main() async {
       home: MenuMusic(child: Home(
           solo: (context) => Stack(children: [
                 const Gate(),
-                Positioned(
-                    top: 12,
-                    left: 12,
-                    child: SafeArea(
-                        child: IconButton.filled(
-                            onPressed: () => Navigator.pop(context),
-                            icon: const Icon(Icons.close)))),
+                const Positioned.fill(child: MatchHud()),
               ])))));
 }
 

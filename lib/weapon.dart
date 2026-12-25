@@ -86,6 +86,20 @@ class _WeaponLayerState extends State<WeaponLayer> {
               border: Border.all(color: Colors.white70, width: 2)),
           child: Icon(icon, color: Colors.white, size: size * .5)));
 
+  // a see-through circle with a thin white ring and a bullet pointing up and left
+  Widget fireButton() => GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => fire(),
+      child: Container(
+          width: 88,
+          height: 88,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: const Color(0x0FFFFFFF),
+              border: Border.all(color: Colors.white, width: 1.5)),
+          child: const CustomPaint(size: Size(46, 46), painter: _Bullet())));
+
   @override
   Widget build(BuildContext context) {
     final ios = defaultTargetPlatform == TargetPlatform.iOS;
@@ -103,9 +117,12 @@ class _WeaponLayerState extends State<WeaponLayer> {
                   hitTestBehavior: PlatformViewHitTestBehavior.transparent,
                   onPlatformViewCreated: created)),
       if (flash)
-        const IgnorePointer(
-            child: Align(
-                alignment: Alignment(0, muzzle * 2 - 1),
+        IgnorePointer(
+            child: Transform.translate(
+                // from the middle of the screen to the tip of the barrel
+                offset: (ios ? const Offset(.084, .056) : const Offset(0, muzzle - .5)) *
+                    MediaQuery.sizeOf(context).height,
+                child: const Center(
                 child: SizedBox(
                     width: 120,
                     height: 120,
@@ -119,8 +136,8 @@ class _WeaponLayerState extends State<WeaponLayer> {
                       0,
                       .3,
                       1
-                    ])))))),
-      Positioned(right: 28, bottom: 36, child: button(Icons.gps_fixed, 88, fire)),
+                    ]))))))),
+      Positioned(right: 28, bottom: 36, child: fireButton()),
       Positioned(right: 136, bottom: 20, child: button(Icons.refresh, 56, reload)),
       Positioned(
           right: 40,
@@ -136,4 +153,30 @@ class _WeaponLayerState extends State<WeaponLayer> {
                       shadows: const [Shadow(color: Colors.black, blurRadius: 4)])))),
     ]);
   }
+}
+
+class _Bullet extends CustomPainter {
+  const _Bullet();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final white = Paint()..color = Colors.white;
+    // drawn upright on a 48 x 48 grid, then turned towards the top left
+    canvas.scale(size.width / 48);
+    canvas.translate(24, 24);
+    canvas.rotate(-0.7853981634);
+    canvas.translate(-24, -24);
+    canvas.drawPath(
+        Path()
+          ..moveTo(18, 20)
+          ..cubicTo(18, 11, 21, 6, 24, 4)
+          ..cubicTo(27, 6, 30, 11, 30, 20)
+          ..close(),
+        white);
+    canvas.drawRect(const Rect.fromLTWH(18, 22, 12, 17), white);
+    canvas.drawRect(const Rect.fromLTWH(17, 40, 14, 4), white);
+  }
+
+  @override
+  bool shouldRepaint(_Bullet old) => false;
 }

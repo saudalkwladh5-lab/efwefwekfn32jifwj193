@@ -27,6 +27,8 @@ private struct PistolHeader: Decodable {
         let normal: [Int]
         let uv: [Int]
         let index: [Int]
+        // the triangles without the forearm
+        let glove: [Int]?
         let joints: [Int]?
         let weights: [Int]?
     }
@@ -56,6 +58,7 @@ private struct PartData {
     let weights: [Float]
     let uv: SCNGeometrySource
     let element: SCNGeometryElement
+    let gloveElement: SCNGeometryElement
     let material: SCNMaterial
 }
 
@@ -65,6 +68,9 @@ class WeaponView: NSObject, FlutterPlatformView, SCNSceneRendererDelegate {
     private let channel: FlutterMethodChannel
     private let motion = CMMotionManager()
     private let root = SCNNode()
+    // where the weapon rests: right of the white circle, turned so all of it shows
+    private let pivot = SIMD3<Float>(0, 0.2, 8.13)
+    private let offset = SIMD3<Float>(-7.2, -1.7, 4)
     private let flash = SCNNode()
 
     private var parts: [PartData] = []
@@ -172,6 +178,15 @@ class WeaponView: NSObject, FlutterPlatformView, SCNSceneRendererDelegate {
         sun.look(at: SCNVector3(-0.3, -0.8, 0.5))
         scene.rootNode.addChildNode(sun)
 
+        // a white light from the side, so the black leather shines
+        let rim = SCNNode()
+        rim.light = SCNLight()
+        rim.light?.type = .directional
+        rim.light?.color = UIColor.white
+        rim.light?.intensity = 700
+        rim.look(at: SCNVector3(0.8, -0.5, -0.2))
+        scene.rootNode.addChildNode(rim)
+
         // a short warm light on the gun and gloves while the muzzle flashes
         flash.light = SCNLight()
         flash.light?.type = .directional
@@ -180,6 +195,15 @@ class WeaponView: NSObject, FlutterPlatformView, SCNSceneRendererDelegate {
         flash.look(at: SCNVector3(0, -0.4, -1))
         scene.rootNode.addChildNode(flash)
 
+        let radians = Float.pi / 180
+        let yaw = simd_quatf(angle: 6 * radians, axis: SIMD3<Float>(0, 1, 0))
+        let pitch = simd_quatf(angle: -1 * radians, axis: SIMD3<Float>(1, 0, 0))
+        let roll = simd_quatf(angle: 0, axis: SIMD3<Float>(0, 0, 1))
+        root.simdPivot = simd_float4x4(columns: (
+            SIMD4<Float>(1, 0, 0, 0), SIMD4<Float>(0, 1, 0, 0), SIMD4<Float>(0, 0, 1, 0),
+            SIMD4<Float>(pivot.x, pivot.y, pivot.z, 1)))
+        root.simdOrientation = yaw * pitch * roll
+        root.simdPosition = pivot + offset
         scene.rootNode.addChildNode(root)
         load()
     }
@@ -253,6 +277,12 @@ class WeaponView: NSObject, FlutterPlatformView, SCNSceneRendererDelegate {
             let element = SCNGeometryElement(
                 data: bytes(part.index), primitiveType: .triangles,
                 primitiveCount: part.index[1] / 12, bytesPerIndex: 4)
+            var gloveElement = element
+            if let g = part.glove {
+                gloveElement = SCNGeometryElement(
+                    data: bytes(g), primitiveType: .triangles,
+                    primitiveCount: g[1] / 12, bytesPerIndex: 4)
+            }
             var joints: [UInt16] = []
             var weights: [Float] = []
             if part.skinned, let j = part.joints, let w = part.weights {
@@ -263,7 +293,7 @@ class WeaponView: NSObject, FlutterPlatformView, SCNSceneRendererDelegate {
             parts.append(PartData(
                 skinned: part.skinned, positions: floats(part.position),
                 normals: floats(part.normal), joints: joints, weights: weights,
-                uv: uv, element: element, material: materials[part.material]))
+                uv: uv, element: element, gloveElement: gloveElement, material: materials[part.material]))
             let node = SCNNode()
             root.addChildNode(node)
             nodes.append(node)
@@ -328,7 +358,9 @@ class WeaponView: NSObject, FlutterPlatformView, SCNSceneRendererDelegate {
             let normal = SCNGeometrySource(
                 data: raw, semantic: .normal, vectorCount: count, usesFloatComponents: true,
                 componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 12, dataStride: 24)
-            let geometry = SCNGeometry(sources: [vertex, normal, part.uv], elements: [part.element])
+            // the arm only comes into view while reloading
+            let element = name == "reload" ? part.element : part.gloveElement
+            let geometry = SCNGeometry(sources: [vertex, normal, part.uv], elements: [element])
             geometry.materials = [part.material]
             result.append(geometry)
         }
@@ -374,6 +406,6 @@ class WeaponView: NSObject, FlutterPlatformView, SCNSceneRendererDelegate {
         swayX += (targetX - swayX) * ease
         swayY += (targetY - swayY) * ease
         let breath = Float(sin(now * 1.7))
-        root.position = SCNVector3(swayX, swayY + 0.18 * breath, 0)
+        root.simdPosition = pivot + offset + SIMD3<Float>(swayX, swayY + 0.18 * breath, 0)
     }
 }
