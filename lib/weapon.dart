@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -16,6 +18,8 @@ class _WeaponLayerState extends State<WeaponLayer> {
   // how long the 'fire' and 'reload' clips of the model last
   static const shot = Duration(milliseconds: 500);
   static const refill = Duration(milliseconds: 1800);
+  // time of one picture of the iOS reload (25 ms = 40 per second)
+  static const frameMs = 25;
   // where the muzzle is, as a part of the screen height
   static const muzzle = 0.556;
   // height of the weapon picture, as a part of the screen height (bigger = larger)
@@ -25,9 +29,49 @@ class _WeaponLayerState extends State<WeaponLayer> {
 
   MethodChannel? channel;
   int ammo = magazine;
-  bool busy = false, flash = false, lowered = false, reloading = false;
+  bool busy = false, flash = false;
   Timer? next, flashOff;
-  final steps = <Timer>[];
+  // the iOS weapon: the aiming picture and the reload animation, both inside pistol_ios.bin
+  Uint8List? aiming;
+  ui.Codec? reloadFrames;
+  ui.Image? frame;
+
+  @override
+  void initState() {
+    super.initState();
+    if (defaultTargetPlatform == TargetPlatform.iOS) load();
+  }
+
+  Future<void> load() async {
+    final data = await rootBundle.load('assets/models/pistol_ios.bin');
+    final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    // 4 bytes: size of the aiming PNG, then the PNG, then an animated WebP
+    final end = 4 + data.getUint32(0, Endian.little);
+    if (!mounted) return;
+    setState(() => aiming = Uint8List.sublistView(bytes, 4, end));
+    final codec = await ui.instantiateImageCodec(Uint8List.sublistView(bytes, end));
+    if (!mounted) return codec.dispose();
+    reloadFrames = codec;
+  }
+
+  // shows every picture once, so the next reload starts from the first one again
+  Future<void> animateReload() async {
+    final codec = reloadFrames;
+    if (codec == null) return;
+    final clock = Stopwatch()..start();
+    for (var i = 0; i < codec.frameCount; i++) {
+      final picture = (await codec.getNextFrame()).image;
+      final wait = i * frameMs - clock.elapsedMilliseconds;
+      if (wait > 0) await Future.delayed(Duration(milliseconds: wait));
+      if (!mounted) return picture.dispose();
+      final old = frame;
+      setState(() => frame = picture);
+      old?.dispose();
+    }
+    final last = frame;
+    setState(() => frame = null);
+    last?.dispose();
+  }
 
   void created(int id) => channel = MethodChannel('phantom_weapon_$id');
 
@@ -68,18 +112,13 @@ class _WeaponLayerState extends State<WeaponLayer> {
       busy = false;
       return;
     }
-    // on iOS: drop, come back holding the magazine, drop again, return to aiming.
-    // The picture is swapped only while it is off the screen.
-    void step(int ms, bool down, bool magazineInHand) =>
-        steps.add(Timer(Duration(milliseconds: ms), () => setState(() {
-              lowered = down;
-              reloading = magazineInHand;
-            })));
-    steps.clear();
-    setState(() => lowered = true);
-    step(250, false, true);
-    step(1350, true, true);
-    step(1600, false, false);
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      await animateReload();
+      if (!mounted) return;
+      busy = false;
+      setState(() => ammo = magazine);
+      return;
+    }
     next = Timer(refill, () {
       busy = false;
       setState(() => ammo = magazine);
@@ -90,9 +129,8 @@ class _WeaponLayerState extends State<WeaponLayer> {
   void dispose() {
     next?.cancel();
     flashOff?.cancel();
-    for (final t in steps) {
-      t.cancel();
-    }
+    reloadFrames?.dispose();
+    frame?.dispose();
     super.dispose();
   }
 
@@ -122,7 +160,8 @@ class _WeaponLayerState extends State<WeaponLayer> {
               border: Border.all(color: Colors.white, width: 1.5)),
           child: const CustomPaint(size: Size(46, 46), painter: _Bullet())));
 
-  // two 1536 x 1024 pictures, one above the other (aiming, reloading), placed so that the muzzle sits under the flash
+  // the 1536 x 1024 aiming picture, placed so that the muzzle sits under the flash;
+  // the reload pictures are larger (1856 x 1280) and start 160 to the left and 256 above it
   Widget photo(Size screen) {
     final s = photoHeight * screen.height / 1024;
     return Positioned(
@@ -132,19 +171,19 @@ class _WeaponLayerState extends State<WeaponLayer> {
         height: 1024 * s,
         child: IgnorePointer(
             child: AnimatedSlide(
-                offset: flash
-                    ? const Offset(.012, .03)
-                    : lowered
-                        ? const Offset(0, 1.1)
-                        : Offset.zero,
-                duration: Duration(milliseconds: flash ? 80 : 200),
-                child: ClipRect(
-                    child: OverflowBox(
-                        alignment: reloading ? Alignment.bottomCenter : Alignment.topCenter,
-                        minHeight: 2048 * s,
-                        maxHeight: 2048 * s,
-                        child: Image.asset('assets/models/pistol_ios.bin',
-                            fit: BoxFit.fill, gaplessPlayback: true))))));
+                offset: flash ? const Offset(.012, .03) : Offset.zero,
+                duration: const Duration(milliseconds: 80),
+                child: Stack(clipBehavior: Clip.none, fit: StackFit.expand, children: [
+                  if (frame != null)
+                    Positioned(
+                        left: -160 * s,
+                        top: -256 * s,
+                        width: 1856 * s,
+                        height: 1280 * s,
+                        child: RawImage(image: frame, fit: BoxFit.fill))
+                  else if (aiming != null)
+                    Image.memory(aiming!, fit: BoxFit.fill, gaplessPlayback: true),
+                ]))));
   }
 
   @override
