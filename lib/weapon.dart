@@ -183,6 +183,9 @@ class _WeaponLayerState extends State<WeaponLayer>
               border: Border.all(color: Colors.white, width: 1.5)),
           child: const CustomPaint(size: Size(46, 46), painter: _Bullet())));
 
+  // moved this far down (in the design picture) so no gap shows under the hands
+  static const drop = 30.0;
+
   // placed as in the 1672 x 941 design picture, whose aiming mark (785, 477) is the middle of the screen
   Widget photo(Size screen) {
     final u = screen.height / 941;
@@ -203,7 +206,7 @@ class _WeaponLayerState extends State<WeaponLayer>
     }
     return Positioned(
         left: screen.width / 2 + (247.3 - 785) * u,
-        top: screen.height / 2 + (315.5 - extra - 477) * u,
+        top: screen.height / 2 + (315.5 + drop - extra - 477) * u,
         width: 1203.6 * u,
         height: (625.5 + extra) * u,
         child: IgnorePointer(child: picture));
@@ -234,7 +237,7 @@ class _WeaponLayerState extends State<WeaponLayer>
               IgnorePointer(
                   child: Transform.translate(
                       // from the middle of the screen to the tip of the barrel
-                      offset: const Offset((893 - 785) / 941, (515 - 477) / 941) *
+                      offset: const Offset((893 - 785) / 941, (515 + drop - 477) / 941) *
                           MediaQuery.sizeOf(context).height,
                       child: const Center(
                       child: SizedBox(
