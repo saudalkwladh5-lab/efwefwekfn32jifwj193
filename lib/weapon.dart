@@ -19,22 +19,26 @@ class WeaponLayer extends StatefulWidget {
 class _WeaponLayerState extends State<WeaponLayer>
     with SingleTickerProviderStateMixin {
   static const magazine = 12;
-  // how long to wait between two shots
-  static const shot = Duration(milliseconds: 500);
+  // how long to wait between two shots (also the speed while the button is held)
+  static const shot = Duration(milliseconds: 180);
   // time of one picture of the reload
   static const frameMs = 27;
   int ammo = magazine;
   bool busy = false, flash = false;
-  Timer? flashOff;
+  Timer? flashOff, autoFire;
+  final sinceShot = Stopwatch();
+  // goes up with every new shot or reload, so an older shot animation stops
+  int shotId = 0;
+  final shotPictures = <ui.Image>[];
   // the short shake after a shot
   late final shake =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 220));
   // the weapon: one animated picture inside pistol_ios.bin. Its first picture is the aiming pose,
   // so aiming and reloading have exactly the same colours and size
-  ui.Codec? weaponFrames, shotFrames;
+  ui.Codec? weaponFrames;
   final sound = AudioPlayer();
-  // several players take turns, so a new shot never cuts off the one before it
-  final shotPlayers = List.generate(4, (_) => AudioPlayer());
+  // the shot sound lasts 1 second: 8 players taking turns never cut one short
+  final shotPlayers = List.generate(8, (_) => AudioPlayer());
   int nextPlayer = 0;
   String? reloadSound, shotSound;
   ui.Image? frame;
@@ -60,16 +64,32 @@ class _WeaponLayerState extends State<WeaponLayer>
       return Uint8List.sublistView(bytes, at - size, at);
     }
 
-    final reloadAudio = part(), shotAudio = part(), shotPictures = part();
+    final reloadAudio = part(), shotAudio = part(), shotBytes = part();
     reloadSound = await save('reload.m4a', reloadAudio);
     shotSound = await save('shot.m4a', shotAudio);
-    final shots = await ui.instantiateImageCodec(shotPictures);
-    final codec = await ui.instantiateImageCodec(Uint8List.sublistView(bytes, at));
-    if (!mounted) {
-      shots.dispose();
-      return codec.dispose();
+    if (shotSound != null) {
+      try {
+        for (final player in shotPlayers) {
+          await player.setReleaseMode(ReleaseMode.stop);
+          await player.setSource(DeviceFileSource(shotSound!));
+        }
+      } catch (e) {
+        debugPrint('sound: $e');
+      }
     }
-    shotFrames = shots;
+    final shots = await ui.instantiateImageCodec(shotBytes);
+    // opened once here, so fast shooting does not decode them again and again
+    for (var i = 0; i < shots.frameCount; i++) {
+      final picture = (await shots.getNextFrame()).image;
+      if (!mounted) {
+        picture.dispose();
+        break;
+      }
+      shotPictures.add(picture);
+    }
+    shots.dispose();
+    final codec = await ui.instantiateImageCodec(Uint8List.sublistView(bytes, at));
+    if (!mounted) return codec.dispose();
     weaponFrames = codec;
     show((await codec.getNextFrame()).image);
   }
@@ -115,35 +135,61 @@ class _WeaponLayerState extends State<WeaponLayer>
     }
   }
 
+  Future<void> playShot() async {
+    final player = shotPlayers[nextPlayer++ % shotPlayers.length];
+    try {
+      await player.stop();
+      await player.resume();
+    } catch (e) {
+      debugPrint('sound: $e');
+    }
+  }
+
+  void startFire() {
+    autoFire?.cancel();
+    fire();
+    autoFire = Timer.periodic(shot, (_) => fire());
+  }
+
+  void stopFire() => autoFire?.cancel();
+
   Future<void> fire() async {
     if (busy) return;
     if (ammo == 0) return reload();
-    busy = true;
-    final clock = Stopwatch()..start();
+    // tapping quickly is never faster than holding
+    if (sinceShot.isRunning && sinceShot.elapsedMilliseconds < shot.inMilliseconds - 20) {
+      return;
+    }
+    sinceShot
+      ..reset()
+      ..start();
+    final id = ++shotId;
     HapticFeedback.mediumImpact();
-    play(shotPlayers[nextPlayer++ % shotPlayers.length], shotSound);
+    playShot();
     shake.forward(from: 0);
     setState(() {
       ammo--;
       flash = true;
     });
+    flashOff?.cancel();
     flashOff = Timer(const Duration(milliseconds: 70), () {
       if (mounted) setState(() => flash = false);
     });
     // the flash shows on the aiming pose first, then the pistol kicks
-    await Future.delayed(const Duration(milliseconds: 45));
-    if (!mounted) return;
-    await animate(shotFrames, 36);
-    final rest = shot - clock.elapsed;
-    if (rest > Duration.zero) await Future.delayed(rest);
-    if (!mounted) return;
-    busy = false;
-    if (ammo == 0) reload();
+    await Future.delayed(const Duration(milliseconds: 30));
+    for (final picture in shotPictures) {
+      if (!mounted || id != shotId) return;
+      show(picture.clone());
+      await Future.delayed(const Duration(milliseconds: 24));
+    }
+    if (mounted && id == shotId && ammo == 0) reload();
   }
 
   Future<void> reload() async {
     if (busy || ammo == magazine) return;
     busy = true;
+    shotId++;
+    stopFire();
     play(sound, reloadSound);
     await animate(weaponFrames, frameMs);
     if (!mounted) return;
@@ -154,9 +200,12 @@ class _WeaponLayerState extends State<WeaponLayer>
   @override
   void dispose() {
     flashOff?.cancel();
+    autoFire?.cancel();
     shake.dispose();
     weaponFrames?.dispose();
-    shotFrames?.dispose();
+    for (final picture in shotPictures) {
+      picture.dispose();
+    }
     sound.dispose();
     for (final player in shotPlayers) {
       player.dispose();
@@ -178,9 +227,11 @@ class _WeaponLayerState extends State<WeaponLayer>
           child: Icon(icon, color: Colors.white, size: size * .5)));
 
   // a see-through circle with a thin white ring and a bullet pointing up and left
-  Widget fireButton() => GestureDetector(
+  Widget fireButton() => Listener(
       behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => fire(),
+      onPointerDown: (_) => startFire(),
+      onPointerUp: (_) => stopFire(),
+      onPointerCancel: (_) => stopFire(),
       child: Container(
           width: 88,
           height: 88,
