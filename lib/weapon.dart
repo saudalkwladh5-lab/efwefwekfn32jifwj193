@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -25,6 +27,8 @@ class _WeaponLayerState extends State<WeaponLayer> {
   // the weapon: one animated picture inside pistol_ios.bin. Its first picture is the aiming pose,
   // so aiming and reloading have exactly the same colours and size
   ui.Codec? weaponFrames;
+  final sound = AudioPlayer();
+  String? reloadSound;
   ui.Image? frame;
 
   @override
@@ -35,8 +39,17 @@ class _WeaponLayerState extends State<WeaponLayer> {
 
   Future<void> load() async {
     final data = await rootBundle.load('assets/models/pistol_ios.bin');
-    final codec = await ui.instantiateImageCodec(
-        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+    final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    // 4 bytes: size of the reload sound, then the sound, then the animated picture
+    final end = 4 + data.getUint32(0, Endian.little);
+    try {
+      final file = File('${Directory.systemTemp.path}/reload.m4a');
+      await file.writeAsBytes(Uint8List.sublistView(bytes, 4, end), flush: true);
+      reloadSound = file.path;
+    } catch (e) {
+      debugPrint('reload sound: $e');
+    }
+    final codec = await ui.instantiateImageCodec(Uint8List.sublistView(bytes, end));
     if (!mounted) return codec.dispose();
     weaponFrames = codec;
     show((await codec.getNextFrame()).image);
@@ -53,6 +66,7 @@ class _WeaponLayerState extends State<WeaponLayer> {
   Future<void> animateReload() async {
     final codec = weaponFrames;
     if (codec == null) return;
+    playReloadSound();
     final clock = Stopwatch()..start();
     for (var i = 1; i <= codec.frameCount; i++) {
       final picture = (await codec.getNextFrame()).image;
@@ -60,6 +74,17 @@ class _WeaponLayerState extends State<WeaponLayer> {
       if (wait > 0) await Future.delayed(Duration(milliseconds: wait));
       if (!mounted) return picture.dispose();
       show(picture);
+    }
+  }
+
+  Future<void> playReloadSound() async {
+    final path = reloadSound;
+    if (path == null) return;
+    try {
+      await sound.stop();
+      await sound.play(DeviceFileSource(path));
+    } catch (e) {
+      debugPrint('reload sound: $e');
     }
   }
 
@@ -93,6 +118,7 @@ class _WeaponLayerState extends State<WeaponLayer> {
     next?.cancel();
     flashOff?.cancel();
     weaponFrames?.dispose();
+    sound.dispose();
     frame?.dispose();
     super.dispose();
   }
@@ -123,15 +149,14 @@ class _WeaponLayerState extends State<WeaponLayer> {
               border: Border.all(color: Colors.white, width: 1.5)),
           child: const CustomPaint(size: Size(46, 46), painter: _Bullet())));
 
-  // placed as in the 1672 x 941 design picture, whose aiming mark (785, 477) is the middle of the screen.
-  // The kept part of that picture starts at (200, 330) and is 1250 x 612
+  // placed as in the 1672 x 941 design picture, whose aiming mark (785, 477) is the middle of the screen
   Widget photo(Size screen) {
     final u = screen.height / 941;
     return Positioned(
-        left: screen.width / 2 + (200 - 785) * u,
-        top: screen.height / 2 + (330 - 477) * u,
-        width: 1250 * u,
-        height: 612 * u,
+        left: screen.width / 2 + (247.3 - 785) * u,
+        top: screen.height / 2 + (315.5 - 477) * u,
+        width: 1203.6 * u,
+        height: 625.5 * u,
         child: IgnorePointer(
             child: AnimatedSlide(
                 offset: flash ? const Offset(.008, .025) : Offset.zero,
