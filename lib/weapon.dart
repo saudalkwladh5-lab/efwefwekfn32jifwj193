@@ -21,8 +21,8 @@ class _WeaponLayerState extends State<WeaponLayer>
   static const magazine = 12;
   // how long to wait between two shots
   static const shot = Duration(milliseconds: 500);
-  // time of one picture of the reload (25 ms = 40 per second)
-  static const frameMs = 25;
+  // time of one picture of the reload
+  static const frameMs = 27;
   int ammo = magazine;
   bool busy = false, flash = false;
   Timer? flashOff;
@@ -32,13 +32,19 @@ class _WeaponLayerState extends State<WeaponLayer>
   // the weapon: one animated picture inside pistol_ios.bin. Its first picture is the aiming pose,
   // so aiming and reloading have exactly the same colours and size
   ui.Codec? weaponFrames, shotFrames;
-  final sound = AudioPlayer(), shotPlayer = AudioPlayer();
+  final sound = AudioPlayer();
+  // several players take turns, so a new shot never cuts off the one before it
+  final shotPlayers = List.generate(4, (_) => AudioPlayer());
+  int nextPlayer = 0;
   String? reloadSound, shotSound;
   ui.Image? frame;
 
   @override
   void initState() {
     super.initState();
+    // let the sounds play over each other
+    AudioPlayer.global.setAudioContext(
+        AudioContextConfig(focus: AudioContextConfigFocus.mixWithOthers).build());
     load();
   }
 
@@ -115,7 +121,7 @@ class _WeaponLayerState extends State<WeaponLayer>
     busy = true;
     final clock = Stopwatch()..start();
     HapticFeedback.mediumImpact();
-    play(shotPlayer, shotSound);
+    play(shotPlayers[nextPlayer++ % shotPlayers.length], shotSound);
     shake.forward(from: 0);
     setState(() {
       ammo--;
@@ -152,7 +158,9 @@ class _WeaponLayerState extends State<WeaponLayer>
     weaponFrames?.dispose();
     shotFrames?.dispose();
     sound.dispose();
-    shotPlayer.dispose();
+    for (final player in shotPlayers) {
+      player.dispose();
+    }
     frame?.dispose();
     super.dispose();
   }
@@ -199,8 +207,8 @@ class _WeaponLayerState extends State<WeaponLayer>
           blendMode: BlendMode.srcATop,
           shaderCallback: (box) => ui.Gradient.radial(
               Offset((893 - 247.3) * u, (520 - 315.5 + extra) * u),
-              420 * u,
-              const [Color(0xCCFFD58A), Color(0x66FF9A30), Color(0x00FF7A00)],
+              300 * u,
+              const [Color(0x55FFD58A), Color(0x28FF9A30), Color(0x00FF7A00)],
               const [0, .45, 1]),
           child: picture);
     }
@@ -241,13 +249,13 @@ class _WeaponLayerState extends State<WeaponLayer>
                           MediaQuery.sizeOf(context).height,
                       child: const Center(
                       child: SizedBox(
-                          width: 120,
-                          height: 120,
+                          width: 80,
+                          height: 80,
                           child: DecoratedBox(
                               decoration: BoxDecoration(
                                   gradient: RadialGradient(colors: [
-                            Color(0xFFFFFFFF),
-                            Color(0xCCFFB347),
+                            Color(0x99FFF2CC),
+                            Color(0x55FFB347),
                             Color(0x00FF7A00)
                           ], stops: [
                             0,
