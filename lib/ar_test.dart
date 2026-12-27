@@ -264,6 +264,8 @@ class _ArTestState extends State<ArTest>
         if (message.isNotEmpty)
           SafeArea(
               child: Container(
+                  // below the health bar and the weapon button
+                  margin: const EdgeInsets.only(top: 100),
                   color: Colors.white,
                   padding: const EdgeInsets.all(8),
                   child: Text(message,

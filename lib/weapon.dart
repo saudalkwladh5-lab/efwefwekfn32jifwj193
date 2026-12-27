@@ -8,8 +8,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'settings.dart';
 
-// The pistol is made of pictures (same on iOS and Android), with the buttons, ammo and flash
+// Each weapon (pistol or SCAR) is made of pictures (same on iOS and Android), with the buttons, ammo and flash
 class WeaponLayer extends StatefulWidget {
   const WeaponLayer({super.key});
   @override
@@ -19,26 +20,24 @@ class WeaponLayer extends StatefulWidget {
 class _WeaponLayerState extends State<WeaponLayer>
     with SingleTickerProviderStateMixin {
   static const magazine = 12;
-  // how long to wait between two shots (also the speed while the button is held)
-  static const shot = Duration(milliseconds: 180);
-  // time of one picture of the reload
-  static const frameMs = 27;
-  int ammo = magazine;
+  // how long to wait between two shots
+  static const shot = Duration(milliseconds: 500);
+  // the weapon in the hands, remembered from one match to the next
+  static bool rifle = false;
+  // time of one picture of the reload; the SCAR follows its video, 24 pictures a second
+  Duration get reloadStep => Duration(microseconds: rifle ? 41667 : 27000);
+  int ammo = magazine, otherAmmo = magazine;
   bool busy = false, flash = false;
-  Timer? flashOff, autoFire;
-  final sinceShot = Stopwatch();
-  // goes up with every new shot or reload, so an older shot animation stops
-  int shotId = 0;
-  final shotPictures = <ui.Image>[];
+  Timer? flashOff;
   // the short shake after a shot
   late final shake =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 220));
   // the weapon: one animated picture inside pistol_ios.bin. Its first picture is the aiming pose,
   // so aiming and reloading have exactly the same colours and size
-  ui.Codec? weaponFrames;
+  ui.Codec? weaponFrames, shotFrames;
   final sound = AudioPlayer();
-  // the shot sound lasts 1 second: 8 players taking turns never cut one short
-  final shotPlayers = List.generate(8, (_) => AudioPlayer());
+  // several players take turns, so a new shot never cuts off the one before it
+  final shotPlayers = List.generate(4, (_) => AudioPlayer());
   int nextPlayer = 0;
   String? reloadSound, shotSound;
   ui.Image? frame;
@@ -53,7 +52,9 @@ class _WeaponLayerState extends State<WeaponLayer>
   }
 
   Future<void> load() async {
-    final data = await rootBundle.load('assets/models/pistol_ios.bin');
+    final data = await rootBundle
+        .load(rifle ? 'assets/models/rifle.bin' : 'assets/models/pistol_ios.bin');
+    final name = rifle ? 'rifle' : 'pistol';
     final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
     // the file holds: the reload sound, the shot sound and the shot pictures (each one after
     // 4 bytes giving its size), then the reload pictures
@@ -64,32 +65,16 @@ class _WeaponLayerState extends State<WeaponLayer>
       return Uint8List.sublistView(bytes, at - size, at);
     }
 
-    final reloadAudio = part(), shotAudio = part(), shotBytes = part();
-    reloadSound = await save('reload.m4a', reloadAudio);
-    shotSound = await save('shot.m4a', shotAudio);
-    if (shotSound != null) {
-      try {
-        for (final player in shotPlayers) {
-          await player.setReleaseMode(ReleaseMode.stop);
-          await player.setSource(DeviceFileSource(shotSound!));
-        }
-      } catch (e) {
-        debugPrint('sound: $e');
-      }
-    }
-    final shots = await ui.instantiateImageCodec(shotBytes);
-    // opened once here, so fast shooting does not decode them again and again
-    for (var i = 0; i < shots.frameCount; i++) {
-      final picture = (await shots.getNextFrame()).image;
-      if (!mounted) {
-        picture.dispose();
-        break;
-      }
-      shotPictures.add(picture);
-    }
-    shots.dispose();
+    final reloadAudio = part(), shotAudio = part(), shotPictures = part();
+    reloadSound = await save('${name}_reload.m4a', reloadAudio);
+    shotSound = await save('${name}_shot.m4a', shotAudio);
+    final shots = await ui.instantiateImageCodec(shotPictures);
     final codec = await ui.instantiateImageCodec(Uint8List.sublistView(bytes, at));
-    if (!mounted) return codec.dispose();
+    if (!mounted) {
+      shots.dispose();
+      return codec.dispose();
+    }
+    shotFrames = shots;
     weaponFrames = codec;
     show((await codec.getNextFrame()).image);
   }
@@ -112,14 +97,37 @@ class _WeaponLayerState extends State<WeaponLayer>
     old?.dispose();
   }
 
+  Future<void> switchWeapon() async {
+    if (busy || weaponFrames == null) return;
+    busy = true;
+    weaponFrames?.dispose();
+    shotFrames?.dispose();
+    weaponFrames = null;
+    shotFrames = null;
+    final old = frame;
+    setState(() {
+      frame = null;
+      rifle = !rifle;
+      final kept = ammo;
+      ammo = otherAmmo;
+      otherAmmo = kept;
+    });
+    old?.dispose();
+    try {
+      await load();
+    } finally {
+      busy = false;
+    }
+  }
+
   // plays all the pictures once; the last one is the aiming pose
-  Future<void> animate(ui.Codec? codec, int ms) async {
+  Future<void> animate(ui.Codec? codec, Duration step) async {
     if (codec == null) return;
     final clock = Stopwatch()..start();
     for (var i = 1; i <= codec.frameCount; i++) {
       final picture = (await codec.getNextFrame()).image;
-      final wait = i * ms - clock.elapsedMilliseconds;
-      if (wait > 0) await Future.delayed(Duration(milliseconds: wait));
+      final wait = step * i - clock.elapsed;
+      if (wait > Duration.zero) await Future.delayed(wait);
       if (!mounted) return picture.dispose();
       show(picture);
     }
@@ -135,63 +143,37 @@ class _WeaponLayerState extends State<WeaponLayer>
     }
   }
 
-  Future<void> playShot() async {
-    final player = shotPlayers[nextPlayer++ % shotPlayers.length];
-    try {
-      await player.stop();
-      await player.resume();
-    } catch (e) {
-      debugPrint('sound: $e');
-    }
-  }
-
-  void startFire() {
-    autoFire?.cancel();
-    fire();
-    autoFire = Timer.periodic(shot, (_) => fire());
-  }
-
-  void stopFire() => autoFire?.cancel();
-
   Future<void> fire() async {
     if (busy) return;
     if (ammo == 0) return reload();
-    // tapping quickly is never faster than holding
-    if (sinceShot.isRunning && sinceShot.elapsedMilliseconds < shot.inMilliseconds - 20) {
-      return;
-    }
-    sinceShot
-      ..reset()
-      ..start();
-    final id = ++shotId;
+    busy = true;
+    final clock = Stopwatch()..start();
     HapticFeedback.mediumImpact();
-    playShot();
+    play(shotPlayers[nextPlayer++ % shotPlayers.length], shotSound);
     shake.forward(from: 0);
     setState(() {
       ammo--;
       flash = true;
     });
-    flashOff?.cancel();
     flashOff = Timer(const Duration(milliseconds: 70), () {
       if (mounted) setState(() => flash = false);
     });
     // the flash shows on the aiming pose first, then the pistol kicks
-    await Future.delayed(const Duration(milliseconds: 30));
-    for (final picture in shotPictures) {
-      if (!mounted || id != shotId) return;
-      show(picture.clone());
-      await Future.delayed(const Duration(milliseconds: 24));
-    }
-    if (mounted && id == shotId && ammo == 0) reload();
+    await Future.delayed(const Duration(milliseconds: 45));
+    if (!mounted) return;
+    await animate(shotFrames, const Duration(milliseconds: 36));
+    final rest = shot - clock.elapsed;
+    if (rest > Duration.zero) await Future.delayed(rest);
+    if (!mounted) return;
+    busy = false;
+    if (ammo == 0) reload();
   }
 
   Future<void> reload() async {
     if (busy || ammo == magazine) return;
     busy = true;
-    shotId++;
-    stopFire();
     play(sound, reloadSound);
-    await animate(weaponFrames, frameMs);
+    await animate(weaponFrames, reloadStep);
     if (!mounted) return;
     busy = false;
     setState(() => ammo = magazine);
@@ -200,12 +182,9 @@ class _WeaponLayerState extends State<WeaponLayer>
   @override
   void dispose() {
     flashOff?.cancel();
-    autoFire?.cancel();
     shake.dispose();
     weaponFrames?.dispose();
-    for (final picture in shotPictures) {
-      picture.dispose();
-    }
+    shotFrames?.dispose();
     sound.dispose();
     for (final player in shotPlayers) {
       player.dispose();
@@ -227,11 +206,9 @@ class _WeaponLayerState extends State<WeaponLayer>
           child: Icon(icon, color: Colors.white, size: size * .5)));
 
   // a see-through circle with a thin white ring and a bullet pointing up and left
-  Widget fireButton() => Listener(
+  Widget fireButton() => GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onPointerDown: (_) => startFire(),
-      onPointerUp: (_) => stopFire(),
-      onPointerCancel: (_) => stopFire(),
+      onTapDown: (_) => fire(),
       child: Container(
           width: 88,
           height: 88,
@@ -244,6 +221,36 @@ class _WeaponLayerState extends State<WeaponLayer>
 
   // moved this far down (in the design picture) so no gap shows under the hands
   static const drop = 30.0;
+
+  // the SCAR pictures were cut out of a 1664 x 720 view in the middle of the screen
+  static const videoW = 1664.0, videoH = 720.0, cutLeft = 230.0;
+  static const muzzle = Offset(1055, 297);
+
+  // where the tip of the barrel is, counted from the middle of the screen
+  Offset tip(Size screen) => rifle
+      ? (muzzle - const Offset(videoW / 2, videoH / 2)) * (screen.height / videoH)
+      : const Offset((893 - 785) / 941, (515 + drop - 477) / 941) * screen.height;
+
+  Widget scar(Size screen) {
+    final u = screen.height / videoH;
+    Widget picture = RawImage(image: frame, fit: BoxFit.fill);
+    if (flash) {
+      picture = ShaderMask(
+          blendMode: BlendMode.srcATop,
+          shaderCallback: (box) => ui.Gradient.radial(
+              Offset((muzzle.dx - cutLeft) * u, muzzle.dy * u),
+              230 * u,
+              const [Color(0x55FFD58A), Color(0x28FF9A30), Color(0x00FF7A00)],
+              const [0, .45, 1]),
+          child: picture);
+    }
+    return Positioned(
+        left: screen.width / 2 + (cutLeft - videoW / 2) * u,
+        top: 0,
+        width: (videoW - cutLeft) * u,
+        height: screen.height,
+        child: IgnorePointer(child: picture));
+  }
 
   // placed as in the 1672 x 941 design picture, whose aiming mark (785, 477) is the middle of the screen
   Widget photo(Size screen) {
@@ -291,13 +298,12 @@ class _WeaponLayerState extends State<WeaponLayer>
       shaken(
           screen,
           Stack(fit: StackFit.expand, children: [
-            photo(screen),
+            rifle ? scar(screen) : photo(screen),
             if (flash)
               IgnorePointer(
                   child: Transform.translate(
                       // from the middle of the screen to the tip of the barrel
-                      offset: const Offset((893 - 785) / 941, (515 + drop - 477) / 941) *
-                          MediaQuery.sizeOf(context).height,
+                      offset: tip(screen),
                       child: const Center(
                       child: SizedBox(
                           width: 80,
@@ -314,6 +320,31 @@ class _WeaponLayerState extends State<WeaponLayer>
                             1
                           ]))))))),
           ])),
+      // change the weapon, top right
+      Positioned(
+          right: 16,
+          top: 40,
+          child: SafeArea(
+              child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: switchWeapon,
+                  child: Container(
+                      height: 40,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          color: const Color(0x66000000),
+                          border: Border.all(color: Colors.white70, width: 1.5)),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        const Icon(Icons.swap_horiz, color: Colors.white, size: 20),
+                        const SizedBox(width: 6),
+                        Text(rifle ? tr('مسدس', 'Pistol') : 'SCAR',
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                                decoration: TextDecoration.none)),
+                      ]))))),
       Positioned(right: 28, bottom: 36, child: fireButton()),
       Positioned(right: 136, bottom: 20, child: button(Icons.refresh, 56, reload)),
       Positioned(

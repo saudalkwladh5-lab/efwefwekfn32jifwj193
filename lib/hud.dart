@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
+import 'health_bar.dart';
 import 'settings.dart';
 
 // Top left of a match: pause button, the time played, and the pause menu.
@@ -18,14 +19,46 @@ class _MatchHudState extends State<MatchHud> {
   @override
   void initState() {
     super.initState();
+    playerHealth.value = fullHealth;
+    playerHealth.addListener(healthChanged);
     tick = Timer.periodic(const Duration(milliseconds: 250), (_) => setState(() {}));
   }
 
   @override
   void dispose() {
     tick?.cancel();
+    playerHealth.removeListener(healthChanged);
     super.dispose();
   }
+
+  // the time stops when the player dies
+  void healthChanged() {
+    if (playerHealth.value == 0) {
+      played.stop();
+    } else if (!played.isRunning) {
+      played.start();
+    }
+  }
+
+  // TEMPORARY, to try the health bar until the fighting is built: delete before publishing
+  Widget trial(String label, VoidCallback onTap) => GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+          width: 52,
+          height: 30,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(15),
+              color: const Color(0x66000000),
+              border: Border.all(color: Colors.white70)),
+          child: Text(label,
+              textDirection: TextDirection.ltr,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  decoration: TextDecoration.none))));
 
   String get time {
     final s = played.elapsed.inSeconds;
@@ -87,6 +120,51 @@ class _MatchHudState extends State<MatchHud> {
                               decoration: TextDecoration.none,
                               shadows: [Shadow(color: Color(0x73000000), blurRadius: 2)]))),
                 ]))),
+        // health, small, top middle
+        Positioned(
+            top: 14,
+            left: 0,
+            right: 0,
+            child: SafeArea(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+              IgnorePointer(
+                  child: ValueListenableBuilder<int>(
+                      valueListenable: playerHealth,
+                      builder: (_, value, __) => HpBar(value))),
+              const SizedBox(height: 6),
+              Row(
+                  mainAxisSize: MainAxisSize.min,
+                  textDirection: TextDirection.ltr,
+                  children: [
+                    trial('-50', () => damagePlayer(50)),
+                    const SizedBox(width: 8),
+                    trial('+50', () => healPlayer(50)),
+                  ]),
+            ]))),
+        // death: covers everything, so nothing can be fired
+        Positioned.fill(
+            child: ValueListenableBuilder<int>(
+                valueListenable: playerHealth,
+                builder: (context, value, __) => value > 0
+                    ? const SizedBox.shrink()
+                    : GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {},
+                        child: ColoredBox(
+                            color: const Color(0xB3400000),
+                            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                              Text(tr('لقد متّ', 'You died'),
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 34,
+                                      fontWeight: FontWeight.w900,
+                                      decoration: TextDecoration.none)),
+                              const SizedBox(height: 22),
+                              choice(tr('إعادة', 'Respawn'), true,
+                                  () => playerHealth.value = fullHealth),
+                              const SizedBox(height: 14),
+                              choice(tr('خروج', 'Exit'), false, () => Navigator.pop(context)),
+                            ]))))),
         if (paused)
           Positioned.fill(
               child: GestureDetector(
