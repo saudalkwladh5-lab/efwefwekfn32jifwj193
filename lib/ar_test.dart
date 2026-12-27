@@ -26,6 +26,7 @@ import 'progress.dart';
 import 'settings.dart';
 import 'weapon.dart';
 import 'account.dart';
+import 'update.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -39,6 +40,7 @@ Future<void> main() async {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(brightness: Brightness.dark),
       navigatorObservers: [menuRoutes],
+      builder: (_, child) => UpdateGate(child: child!),
       home: MenuMusic(child: Home(
           solo: (context) => Stack(children: [
                 const Gate(),
