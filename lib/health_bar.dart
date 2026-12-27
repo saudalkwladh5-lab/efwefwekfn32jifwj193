@@ -52,10 +52,10 @@ class HpBar extends StatelessWidget {
                       style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w900,
-                          color: Color(0xFF245C49),
+                          color: Colors.white,
                           decoration: TextDecoration.none,
                           shadows: [
-                            Shadow(color: Color(0xFFFFFFFF), blurRadius: 4, offset: Offset(1, 1))
+                            Shadow(color: Colors.black, blurRadius: 4, offset: Offset(0, 1))
                           ]))),
               const SizedBox(width: 8),
               Container(
@@ -63,12 +63,12 @@ class HpBar extends StatelessWidget {
                 height: 14,
                 padding: const EdgeInsets.all(2),
                 decoration: BoxDecoration(
-                  // light grey, so the white of full health stands out
-                  color: const Color(0xFFB9C2C0),
+                  // see-through dark, so the white of full health stands out
+                  color: const Color(0x40000000),
                   borderRadius: BorderRadius.circular(99),
-                  border: Border.all(color: const Color(0xFF79D5B1), width: 1.5),
+                  border: Border.all(color: const Color(0x80000000), width: 2),
                   boxShadow: const [
-                    BoxShadow(color: Color(0x33245C49), blurRadius: 6, offset: Offset(0, 3))
+                    BoxShadow(color: Color(0x33000000), blurRadius: 6, offset: Offset(0, 3))
                   ],
                 ),
                 child: FractionallySizedBox(

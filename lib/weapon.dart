@@ -18,20 +18,27 @@ class WeaponLayer extends StatefulWidget {
 }
 
 class _WeaponLayerState extends State<WeaponLayer>
-    with SingleTickerProviderStateMixin {
-  static const magazine = 12;
-  // how long to wait between two shots
-  static const shot = Duration(milliseconds: 500);
+    with TickerProviderStateMixin {
+  // the SCAR holds 30 bullets, the pistol 12
+  int get magazine => rifle ? 30 : 12;
+  // the SCAR keeps firing while the button is held
+  static const autoShot = Duration(milliseconds: 110);
+  bool held = false, reloading = false;
   // the weapon in the hands, remembered from one match to the next
   static bool rifle = false;
   // time of one picture of the reload; the SCAR follows its video, 24 pictures a second
   Duration get reloadStep => Duration(microseconds: rifle ? 41667 : 27000);
-  int ammo = magazine, otherAmmo = magazine;
+  int ammo = rifle ? 30 : 12, otherAmmo = rifle ? 12 : 30;
   bool busy = false, flash = false;
   Timer? flashOff;
   // the short shake after a shot
   late final shake =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 220));
+  // the dry click of an empty weapon, and the golden glow that asks for a reload
+  final clickPlayer = AudioPlayer();
+  String? clickSound;
+  late final glow =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 600));
   // the weapon: one animated picture inside pistol_ios.bin. Its first picture is the aiming pose,
   // so aiming and reloading have exactly the same colours and size
   ui.Codec? weaponFrames, shotFrames;
@@ -51,6 +58,7 @@ class _WeaponLayerState extends State<WeaponLayer>
     AudioPlayer.global.setAudioContext(
         AudioContextConfig(focus: AudioContextConfigFocus.mixWithOthers).build());
     load();
+    save('empty_click.wav', _click()).then((path) => clickSound = path);
   }
 
   Future<void> load() async {
@@ -133,6 +141,7 @@ class _WeaponLayerState extends State<WeaponLayer>
       otherAmmo = kept;
     });
     old?.dispose();
+    pulse();
     try {
       await load();
     } finally {
@@ -164,50 +173,71 @@ class _WeaponLayerState extends State<WeaponLayer>
   }
 
   Future<void> fire() async {
-    if (busy) return;
-    if (ammo == 0) return reload();
+    if (busy || frame == null) return;
+    // an empty weapon only clicks, until the ammo gauge is touched
+    if (ammo == 0) {
+      HapticFeedback.selectionClick();
+      play(clickPlayer, clickSound);
+      return;
+    }
     busy = true;
-    final clock = Stopwatch()..start();
-    HapticFeedback.mediumImpact();
-    play(shotPlayers[nextPlayer++ % shotPlayers.length], shotSound);
-    shake.forward(from: 0);
-    setState(() {
-      ammo--;
-      flash = true;
-    });
-    flashOff = Timer(const Duration(milliseconds: 70), () {
-      if (mounted) setState(() => flash = false);
-    });
-    // the flash shows on the aiming pose first, then the pistol kicks
-    await Future.delayed(Duration(milliseconds: rifle ? 45 : 16));
-    if (!mounted) return;
-    // the pistol's kick is squeezed so it fits between two fast shots
-    await animate(
-        shotFrames,
-        rifle
-            ? const Duration(milliseconds: 36)
-            : Duration(milliseconds: 130 ~/ (shotFrames?.frameCount ?? 1)));
-    final rest = (rifle ? shot : fastShot) - clock.elapsed;
-    if (rest > Duration.zero) await Future.delayed(rest);
-    if (!mounted) return;
+    do {
+      final clock = Stopwatch()..start();
+      HapticFeedback.mediumImpact();
+      play(shotPlayers[nextPlayer++ % shotPlayers.length], shotSound);
+      shake.forward(from: 0);
+      setState(() {
+        ammo--;
+        flash = true;
+      });
+      flashOff?.cancel();
+      flashOff = Timer(const Duration(milliseconds: 50), () {
+        if (mounted) setState(() => flash = false);
+      });
+      // the flash shows on the aiming pose first, then the weapon kicks
+      await Future.delayed(const Duration(milliseconds: 16));
+      if (!mounted) return;
+      // the kick is squeezed so it fits between two shots
+      await animate(shotFrames,
+          Duration(milliseconds: (rifle ? 80 : 130) ~/ (shotFrames?.frameCount ?? 1)));
+      final rest = (rifle ? autoShot : fastShot) - clock.elapsed;
+      if (rest > Duration.zero) await Future.delayed(rest);
+      if (!mounted) return;
+    } while (rifle && held && ammo > 0);
     busy = false;
-    if (ammo == 0) await reload();
+    pulse();
+  }
+
+  // the gauge glows only while the weapon is empty
+  void pulse() {
+    if (ammo == 0 && !reloading) {
+      glow.repeat(reverse: true);
+    } else {
+      glow.stop();
+    }
   }
 
   Future<void> reload() async {
     if (busy || ammo == magazine) return;
     busy = true;
+    setState(() => reloading = true);
+    pulse();
     play(sound, reloadSound);
     await animate(weaponFrames, reloadStep);
     if (!mounted) return;
     busy = false;
-    setState(() => ammo = magazine);
+    setState(() {
+      reloading = false;
+      ammo = magazine;
+    });
   }
 
   @override
   void dispose() {
     flashOff?.cancel();
     shake.dispose();
+    glow.dispose();
+    clickPlayer.dispose();
     weaponFrames?.dispose();
     shotFrames?.dispose();
     sound.dispose();
@@ -218,22 +248,15 @@ class _WeaponLayerState extends State<WeaponLayer>
     super.dispose();
   }
 
-  Widget button(IconData icon, double size, VoidCallback onDown) => GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => onDown(),
-      child: Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: const Color(0x66000000),
-              border: Border.all(color: Colors.white70, width: 2)),
-          child: Icon(icon, color: Colors.white, size: size * .5)));
-
   // a see-through circle with a thin white ring and a bullet pointing up and left
-  Widget fireButton() => GestureDetector(
+  Widget fireButton() => Listener(
       behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => fire(),
+      onPointerDown: (_) {
+        held = true;
+        fire();
+      },
+      onPointerUp: (_) => held = false,
+      onPointerCancel: (_) => held = false,
       child: Container(
           width: 88,
           height: 88,
@@ -244,22 +267,76 @@ class _WeaponLayerState extends State<WeaponLayer>
               border: Border.all(color: Colors.white, width: 1.5)),
           child: const CustomPaint(size: Size(46, 46), painter: _Bullet())));
 
+  Widget ammoGauge() => GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: reload,
+      child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('$ammo/$magazine',
+                textDirection: TextDirection.ltr,
+                style: TextStyle(
+                    color: ammo <= magazine ~/ 4 ? const Color(0xFFFF4040) : Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    decoration: TextDecoration.none,
+                    shadows: const [Shadow(color: Colors.black, blurRadius: 4)])),
+            const SizedBox(height: 3),
+            AnimatedBuilder(
+                animation: glow,
+                child: CustomPaint(
+                    size: Size(16, magazine * 4.0 - 1),
+                    painter: _Rounds(ammo, magazine)),
+                builder: (_, rounds) {
+                  final empty = ammo == 0 && !reloading;
+                  final g = empty ? .35 + .65 * glow.value : 0.0;
+                  return Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+                      decoration: BoxDecoration(
+                          color: Color.lerp(
+                              const Color(0x66000000), const Color(0xCCFFC53D), g * .7),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                              color: empty
+                                  ? Color.lerp(const Color(0x66FFD36A), const Color(0xFFFFE08A), g)!
+                                  : Colors.transparent,
+                              width: 1.5),
+                          boxShadow: empty
+                              ? [
+                                  BoxShadow(
+                                      color: const Color(0xFFFFC53D).withAlpha((230 * g).round()),
+                                      blurRadius: 6 + 12 * g,
+                                      spreadRadius: 3 * g)
+                                ]
+                              : null),
+                      child: rounds);
+                }),
+          ])));
+
   // moved this far down (in the design picture) so no gap shows under the hands
   static const drop = 30.0;
 
   // the SCAR pictures are the 1280 x 720 video, without the empty 34 on its left
   static const videoW = 1280.0, videoH = 720.0, cutLeft = 34.0;
-  static const muzzle = Offset(684, 233);
+  static const muzzle = Offset(860, 303);
+  // its size against the screen height, and where the right edge of its picture
+  // is, counted in screen heights from the middle of the screen
+  static const rifleScale = .74, rifleRight = .749, rifleDrop = .018;
+  // the video is cut at its right edge: this much more carries the stock on
+  static const stock = 326.0;
 
   // where the tip of the barrel is, counted from the middle of the screen
   Offset tip(Size screen) => rifle
-      ? Offset(screen.width / 2, -screen.height / 2) +
-          Offset(muzzle.dx - videoW, muzzle.dy) * (screen.height / videoH)
+      ? Offset(rifleRight * screen.height, (.5 + rifleDrop - rifleScale) * screen.height) +
+          Offset(muzzle.dx - videoW, muzzle.dy) * (screen.height * rifleScale / videoH)
       : const Offset((893 - 785) / 941, (515 + drop - 477) / 941) * screen.height;
 
   Widget scar(Size screen) {
-    final u = screen.height / videoH;
-    Widget picture = RawImage(image: frame, fit: BoxFit.fill);
+    final u = screen.height * rifleScale / videoH;
+    final image = frame;
+    Widget picture = image == null
+        ? const SizedBox.shrink()
+        : CustomPaint(painter: _Rifle(image));
     if (flash) {
       picture = ShaderMask(
           blendMode: BlendMode.srcATop,
@@ -270,11 +347,17 @@ class _WeaponLayerState extends State<WeaponLayer>
               const [0, .45, 1]),
           child: picture);
     }
-    return Positioned(
-        right: 0,
-        top: 0,
-        width: (videoW - cutLeft) * u,
-        height: screen.height,
+    // for the reload it slides over to the screen's edge, where the video was cut
+    return AnimatedPositioned(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeInOut,
+        left: (reloading
+                ? screen.width
+                : screen.width / 2 + rifleRight * screen.height) -
+            (videoW - cutLeft) * u,
+        bottom: -rifleDrop * screen.height,
+        width: (videoW - cutLeft + stock) * u,
+        height: videoH * u,
         child: IgnorePointer(child: picture));
   }
 
@@ -371,22 +454,75 @@ class _WeaponLayerState extends State<WeaponLayer>
                                 fontWeight: FontWeight.bold,
                                 decoration: TextDecoration.none)),
                       ]))))),
-      Positioned(right: 28, bottom: 36, child: fireButton()),
-      Positioned(right: 136, bottom: 20, child: button(Icons.refresh, 56, reload)),
-      Positioned(
-          right: 40,
-          bottom: 134,
-          child: IgnorePointer(
-              child: Text('$ammo / $magazine',
-                  textDirection: TextDirection.ltr,
-                  style: TextStyle(
-                      color: ammo <= 3 ? const Color(0xFFFF4040) : Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      decoration: TextDecoration.none,
-                      shadows: const [Shadow(color: Colors.black, blurRadius: 4)])))),
+      // under the weapon button; the fire button sits at its lower corner
+      Positioned(right: 18, top: 88, child: ammoGauge()),
+      Positioned(right: 56, top: 232, child: fireButton()),
+      if (ammo == 0 && !reloading && frame != null)
+        Positioned(
+            top: screen.height / 2 + 24,
+            left: 0,
+            right: 0,
+            child: const IgnorePointer(
+                child: Text('NO AMMO',
+                    textAlign: TextAlign.center,
+                    textDirection: TextDirection.ltr,
+                    style: TextStyle(
+                        color: Color(0xFFFF2A1F),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: .5,
+                        decoration: TextDecoration.none,
+                        shadows: [Shadow(color: Color(0xCC000000), blurRadius: 2, offset: Offset(0, 1))])))),
     ]);
   }
+}
+
+// draws the SCAR, then its cut right edge again and again down the slope of the stock
+class _Rifle extends CustomPainter {
+  const _Rifle(this.image);
+  final ui.Image image;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = image.width.toDouble(), h = image.height.toDouble();
+    final paint = Paint()..filterQuality = FilterQuality.low;
+    canvas.scale(size.height / h);
+    const edge = 6.0;
+    for (var k = _WeaponLayerState.stock; k > 0; k -= 2) {
+      canvas.drawImageRect(image, Rect.fromLTWH(w - edge, 0, edge, h),
+          Rect.fromLTWH(w - edge + k, k * .75, edge, h), paint);
+    }
+    canvas.drawImage(image, Offset.zero, paint);
+  }
+
+  @override
+  bool shouldRepaint(_Rifle old) => old.image != image;
+}
+
+// one small bullet lying flat for each round; the spent ones fade from the top
+class _Rounds extends CustomPainter {
+  const _Rounds(this.left, this.all);
+  final int left, all;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (var i = 0; i < all; i++) {
+      final paint = Paint()
+        ..color = i >= all - left ? const Color(0xFFFFD36A) : const Color(0x40FFFFFF);
+      final y = i * 4.0;
+      canvas.drawPath(
+          Path()
+            ..moveTo(6, y)
+            ..quadraticBezierTo(1, y, 0, y + 1.5)
+            ..quadraticBezierTo(1, y + 3, 6, y + 3)
+            ..close(),
+          paint);
+      canvas.drawRect(Rect.fromLTWH(6.5, y, size.width - 6.5, 3), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Rounds old) => old.left != left || old.all != all;
 }
 
 class _Bullet extends CustomPainter {
@@ -413,4 +549,41 @@ class _Bullet extends CustomPainter {
 
   @override
   bool shouldRepaint(_Bullet old) => false;
+}
+
+// a short dry "click": two tiny metal taps, made here so no sound file is needed
+Uint8List _click() {
+  const rate = 44100, count = 3087;
+  final data = ByteData(44 + count * 2);
+  void text(int at, String t) {
+    for (var i = 0; i < t.length; i++) {
+      data.setUint8(at + i, t.codeUnitAt(i));
+    }
+  }
+
+  text(0, 'RIFF');
+  data.setUint32(4, 36 + count * 2, Endian.little);
+  text(8, 'WAVEfmt ');
+  data.setUint32(16, 16, Endian.little);
+  data.setUint16(20, 1, Endian.little);
+  data.setUint16(22, 1, Endian.little);
+  data.setUint32(24, rate, Endian.little);
+  data.setUint32(28, rate * 2, Endian.little);
+  data.setUint16(32, 2, Endian.little);
+  data.setUint16(34, 16, Endian.little);
+  text(36, 'data');
+  data.setUint32(40, count * 2, Endian.little);
+  final noise = math.Random(7);
+  for (var i = 0; i < count; i++) {
+    var v = 0.0;
+    for (final (start, loud) in const [(0, .9), (1500, .6)]) {
+      if (i < start) continue;
+      final t = (i - start) / rate;
+      v += loud *
+          math.exp(-t * 320) *
+          (.55 * (noise.nextDouble() * 2 - 1) + .45 * math.sin(2 * math.pi * 2600 * t));
+    }
+    data.setInt16(44 + i * 2, (v.clamp(-1.0, 1.0) * 30000).round(), Endian.little);
+  }
+  return data.buffer.asUint8List();
 }

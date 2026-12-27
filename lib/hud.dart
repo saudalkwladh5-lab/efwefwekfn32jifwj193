@@ -89,8 +89,9 @@ class _MatchHudState extends State<MatchHud> {
   Widget build(BuildContext context) => Stack(fit: StackFit.expand, children: [
         Positioned(
             top: 16,
-            left: 16,
+            left: 12,
             child: SafeArea(
+                left: false,
                 child: Row(
                     textDirection: TextDirection.ltr,
                     mainAxisSize: MainAxisSize.min,
@@ -122,7 +123,7 @@ class _MatchHudState extends State<MatchHud> {
                 ]))),
         // health, small, top middle
         Positioned(
-            top: 14,
+            top: 3,
             left: 0,
             right: 0,
             child: SafeArea(
@@ -131,7 +132,7 @@ class _MatchHudState extends State<MatchHud> {
                   child: ValueListenableBuilder<int>(
                       valueListenable: playerHealth,
                       builder: (_, value, __) => HpBar(value))),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               Row(
                   mainAxisSize: MainAxisSize.min,
                   textDirection: TextDirection.ltr,
