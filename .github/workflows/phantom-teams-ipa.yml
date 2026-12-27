@@ -7,7 +7,7 @@ on:
       - ".github/workflows/phantom-teams-ipa.yml"
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     defaults:
       run:
         working-directory: phantom_teams
