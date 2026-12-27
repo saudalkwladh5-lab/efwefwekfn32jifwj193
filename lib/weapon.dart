@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'settings.dart';
+import 'damage.dart';
 
 // Each weapon (pistol or SCAR) is made of pictures (same on iOS and Android), with the buttons, ammo and flash
 class WeaponLayer extends StatefulWidget {
@@ -24,6 +25,8 @@ class _WeaponLayerState extends State<WeaponLayer>
   // the SCAR keeps firing while the button is held
   static const autoShot = Duration(milliseconds: 110);
   bool held = false, reloading = false;
+  // what one hit takes away
+  int get damage => rifle ? 10 : 25;
   // the weapon in the hands, remembered from one match to the next
   static bool rifle = false;
   // time of one picture of the reload; the SCAR follows its video, 24 pictures a second
@@ -46,6 +49,9 @@ class _WeaponLayerState extends State<WeaponLayer>
   // several players take turns, so a new shot never cuts off the one before it
   final shotPlayers = List.generate(8, (_) => AudioPlayer());
   int nextPlayer = 0;
+  // no player may take the audio focus, or it silences the ones still sounding
+  static final mix =
+      AudioContextConfig(focus: AudioContextConfigFocus.mixWithOthers).build();
   // the pistol: one shot for each press
   static const fastShot = Duration(milliseconds: 220);
   String? reloadSound, shotSound;
@@ -55,8 +61,9 @@ class _WeaponLayerState extends State<WeaponLayer>
   void initState() {
     super.initState();
     // let the sounds play over each other
-    AudioPlayer.global.setAudioContext(
-        AudioContextConfig(focus: AudioContextConfigFocus.mixWithOthers).build());
+    AudioPlayer.global.setAudioContext(mix);
+    sound.setAudioContext(mix);
+    clickPlayer.setAudioContext(mix);
     load();
     save('empty_click.wav', _click()).then((path) => clickSound = path);
   }
@@ -96,13 +103,14 @@ class _WeaponLayerState extends State<WeaponLayer>
     }
     reloadSound = await save('${name}_reload.m4a', reloadAudio);
     shotSound = await save('${name}_shot.m4a', shotAudio);
-    final shots = await ui.instantiateImageCodec(shotPictures);
+    await prepareShots();
+    final kicks = await ui.instantiateImageCodec(shotPictures);
     final codec = await ui.instantiateImageCodec(reloadPictures);
     if (!mounted) {
-      shots.dispose();
+      kicks.dispose();
       return codec.dispose();
     }
-    shotFrames = shots;
+    shotFrames = kicks;
     weaponFrames = codec;
     show((await codec.getNextFrame()).image);
   }
@@ -115,6 +123,31 @@ class _WeaponLayerState extends State<WeaponLayer>
     } catch (e) {
       debugPrint('$name: $e');
       return null;
+    }
+  }
+
+  // each player loads the shot once, so a shot starts at once and only restarts itself
+  Future<void> prepareShots() async {
+    final path = shotSound;
+    if (path == null) return;
+    for (final player in shotPlayers) {
+      try {
+        await player.setAudioContext(mix);
+        await player.setReleaseMode(ReleaseMode.stop);
+        await player.setSource(DeviceFileSource(path));
+      } catch (e) {
+        debugPrint('sound: $e');
+      }
+    }
+  }
+
+  Future<void> bang() async {
+    final player = shotPlayers[nextPlayer++ % shotPlayers.length];
+    try {
+      await player.stop();
+      await player.resume();
+    } catch (e) {
+      debugPrint('sound: $e');
     }
   }
 
@@ -184,8 +217,9 @@ class _WeaponLayerState extends State<WeaponLayer>
     do {
       final clock = Stopwatch()..start();
       HapticFeedback.mediumImpact();
-      play(shotPlayers[nextPlayer++ % shotPlayers.length], shotSound);
+      bang();
       shake.forward(from: 0);
+      shots.fire(damage);
       setState(() {
         ammo--;
         flash = true;
@@ -347,14 +381,9 @@ class _WeaponLayerState extends State<WeaponLayer>
               const [0, .45, 1]),
           child: picture);
     }
-    // for the reload it slides over to the screen's edge, where the video was cut
-    return AnimatedPositioned(
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeInOut,
-        left: (reloading
-                ? screen.width
-                : screen.width / 2 + rifleRight * screen.height) -
-            (videoW - cutLeft) * u,
+    // one fixed place for firing and reloading: only the video itself moves the weapon
+    return Positioned(
+        left: screen.width / 2 + rifleRight * screen.height - (videoW - cutLeft) * u,
         bottom: -rifleDrop * screen.height,
         width: (videoW - cutLeft + stock) * u,
         height: videoH * u,

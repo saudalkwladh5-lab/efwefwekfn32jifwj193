@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math_64.dart' show Vector3;
 import 'crosshair.dart';
+import 'damage.dart';
 
 // half width and half height, in metres, that count as pointing at a drone
 const aimSizes = {'alpha': (0.12, 0.06)};
@@ -132,6 +133,7 @@ class AimOverlay extends StatelessWidget {
   Widget build(BuildContext context) => IgnorePointer(
           child: Stack(fit: StackFit.expand, children: [
         const RepaintBoundary(child: CustomPaint(painter: Crosshair())),
+        RepaintBoundary(child: DamageNumbers(aim.target)),
         RepaintBoundary(child: CustomPaint(painter: Arrows(aim.arrows))),
         Align(
           alignment: const Alignment(0, 0.18),

@@ -44,9 +44,12 @@ class HpBar extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             textDirection: TextDirection.ltr,
             children: [
-              SizedBox(
-                  width: 42,
+              ConstrainedBox(
+                  // as wide as the number needs, so it never breaks into two lines
+                  constraints: const BoxConstraints(minWidth: 42),
                   child: Text('${value.round()}',
+                      maxLines: 1,
+                      softWrap: false,
                       textAlign: TextAlign.right,
                       textDirection: TextDirection.ltr,
                       style: const TextStyle(
