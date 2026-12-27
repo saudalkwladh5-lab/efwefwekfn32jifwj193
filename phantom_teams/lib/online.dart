@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'health_bar.dart';
+import 'target_test.dart';
 
 // the publishable key is meant to be inside the app. Never put a secret key here.
 Future<void> initOnline() => Supabase.initialize(
@@ -117,6 +118,8 @@ class _OnlineState extends State<OnlineRooms> {
                 alignment: Alignment.centerRight,
                 child: IconButton.filled(
                     onPressed: () => Navigator.pop(context), icon: const Icon(Icons.arrow_back))),
+            button('تجربة الإصابة على أي شخص',
+                () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const TargetTest()))),
             if (code == null) ...[
               TextField(
                   controller: name,
