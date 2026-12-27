@@ -1,3 +1,5 @@
+import 'online.dart';
+import 'dart:math' show sin, cos, pi;
 import 'package:material_ui/material_ui.dart';
 import 'progress.dart';
 import 'menu_live.dart';
@@ -148,16 +150,16 @@ class Home extends StatelessWidget {
                                   tap(875, 0, 1025, 117, () => _soon(context, 'RANKINGS')),
                                   tap(1045, 0, 1200, 117, rewards),
                                   tap(0, 772, 532, 898, rewards),
+                                  at(600, 130, 1070, 205, FilledButton(
+                                      onPressed: () => _go(context, const OnlineRooms()),
+                                      child: const Text('ONLINE (BETA)'))),
                                   at(1573, 27, 1642, 95, const GearButton()),
                                   tap(20, 245, 545, 693, () => _go(context, Builder(builder: solo))),
                                   at(520, 261, 1101, 730, FfaMenu(
                                       join: () => openJoin(context),
                                       create: () => _rooms(context, 'CREATE ROOM',
                                       {'FREE FOR ALL': ['1 ضد 1', for (var i = 3; i <= 6; i++) '$i لاعبين']}))),
-                                  tap(1137, 262, 1620, 704, () => _rooms(context, 'TEAMS', {
-                                        'TEAM BATTLE': [for (var i = 2; i <= 6; i++) '$i ضد $i'],
-                                        'الجميع ضد البطل': [for (var i = 2; i <= 6; i++) '$i ضد 1'],
-                                      })),
+                                  tap(1137, 262, 1620, 704, () => _go(context, const _TeamsScreen())),
                                 ]))))))) ;
   }
 }
@@ -203,4 +205,140 @@ class _Rewards extends StatelessWidget {
                         style: _t(20, i <= progress.rank ? _gold : Colors.white70)),
                 ]))),
       ]);
+}
+
+
+// Dedicated animated team-size selection screen. Keeps the existing lobby flow.
+class _TeamsScreen extends StatefulWidget {
+  const _TeamsScreen();
+  @override
+  State<_TeamsScreen> createState() => _TeamsScreenState();
+}
+
+class _TeamsScreenState extends State<_TeamsScreen> with SingleTickerProviderStateMixin {
+  late final AnimationController _motion = AnimationController(
+    vsync: this, duration: const Duration(milliseconds: 5200))..repeat();
+  int _selected = 2;
+
+  @override
+  void dispose() { _motion.dispose(); super.dispose(); }
+
+  Future<void> _enter(int count) async {
+    setState(() => _selected = count);
+    await Future<void>.delayed(const Duration(milliseconds: 180));
+    if (!mounted) return;
+    Navigator.of(context).push(PageRouteBuilder<void>(
+      transitionDuration: const Duration(milliseconds: 780),
+      pageBuilder: (_, __, ___) => _TeamLaunch(count),
+      transitionsBuilder: (_, animation, __, child) => FadeTransition(
+        opacity: animation,
+        child: AnimatedBuilder(animation: animation, builder: (_, child) => Stack(children: [
+          child!,
+          Positioned.fill(child: IgnorePointer(child: CustomPaint(
+            painter: _LightSweep(animation.value),))),
+        ])),
+      ),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rtl = settings.rtl;
+    return Scaffold(backgroundColor: const Color(0xFF050D25), body: SafeArea(
+      child: Center(child: FittedBox(child: SizedBox(width: 1280, height: 720,
+        child: AnimatedBuilder(animation: _motion, builder: (_, __) => Stack(children: [
+          const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+              colors: [Color(0xFF071A39), Color(0xFF10113D), Color(0xFF070B20)])))),
+          Positioned.fill(child: CustomPaint(painter: _AquaWaves(_motion.value))),
+          Positioned(left: 30, top: 22, child: IconButton.filled(
+            style: IconButton.styleFrom(backgroundColor: const Color(0x5532DFFF)),
+            onPressed: () => Navigator.pop(context), icon: const Icon(Icons.arrow_back, color: Colors.white, size: 30))),
+          Positioned(left: 0, right: 0, top: 78, child: Column(children: [
+            Text(settings.tr('اختر حجم الفريق', 'SELECT TEAM SIZE'), textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+              style: _t(43, const Color(0xFF8AF5FF))),
+            const SizedBox(height: 10),
+            Text(settings.tr('اختر عدد اللاعبين لكل فريق', 'CHOOSE PLAYERS PER TEAM'),
+              style: _t(19, Colors.white70)),
+          ])),
+          Positioned(left: 100, right: 100, top: 220, bottom: 130,
+            child: Row(textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+              mainAxisAlignment: MainAxisAlignment.center, children: [
+              for (final n in [2,3,4,5,6]) Expanded(child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 9),
+                child: _TeamSizeCard(count: n, selected: _selected == n,
+                  pulse: _motion.value, onTap: () => _enter(n)),)),
+            ])),
+          Positioned(left: 0, right: 0, bottom: 36, child: Center(child: Text(
+            settings.tr('الأزرق ضد البنفسجي', 'BLUE TEAM VS PURPLE TEAM'),
+            style: _t(18, const Color(0xFFB8C9FF))))),
+        ]))))),
+    ));
+  }
+}
+
+class _TeamSizeCard extends StatelessWidget {
+  const _TeamSizeCard({required this.count, required this.selected, required this.pulse, required this.onTap});
+  final int count; final bool selected; final double pulse; final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final glow = selected ? 18.0 + 10.0 * (0.5 + 0.5 * sin(pulse * pi * 2)) : 2.0;
+    return GestureDetector(onTap: onTap, child: AnimatedContainer(
+      duration: const Duration(milliseconds: 240), height: selected ? 260 : 232,
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(18),
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+          colors: selected ? [const Color(0xFF164F78), const Color(0xFF25205D)] : [const Color(0xCC10264A), const Color(0xCC171638)]),
+        border: Border.all(color: selected ? const Color(0xFF72F6FF) : const Color(0x886D7FFF), width: selected ? 3 : 1.5),
+        boxShadow: [BoxShadow(color: (selected ? const Color(0xFF29DFFF) : const Color(0xFF755BFF)).withValues(alpha: selected ? .65 : .16), blurRadius: glow, spreadRadius: selected ? 2 : 0)]),
+      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Text('$count', style: _t(72, selected ? const Color(0xFF9FFFFF) : Colors.white)),
+        Text('VS', style: _t(17, const Color(0xFFB7A9FF))),
+        Text('$count', style: _t(72, selected ? const Color(0xFFDCB9FF) : Colors.white)),
+        const SizedBox(height: 12),
+        Text(settings.tr('لاعبين', 'PLAYERS'), style: _t(15, Colors.white70)),
+      ]),
+    ));
+  }
+}
+
+class _AquaWaves extends CustomPainter {
+  _AquaWaves(this.phase); final double phase;
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (var layer = 0; layer < 5; layer++) {
+      final path = Path()..moveTo(0, size.height * (.28 + layer * .12));
+      for (var x = 0.0; x <= size.width; x += 12) {
+        final y = size.height * (.28 + layer * .12) +
+          sin(x / (105 + layer * 19) + phase * pi * 2 + layer) * (12 + layer * 3) +
+          cos(x / 190 - phase * pi * 2) * 8;
+        path.lineTo(x, y);
+      }
+      canvas.drawPath(path, Paint()..color = const Color(0xFF31E8FF).withValues(alpha: .10 - layer * .012)
+        ..style = PaintingStyle.stroke..strokeWidth = layer == 0 ? 3 : 1.4);
+    }
+  }
+  @override bool shouldRepaint(_AquaWaves old) => old.phase != phase;
+}
+
+class _LightSweep extends CustomPainter {
+  _LightSweep(this.progress); final double progress;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final x = size.width * progress;
+    canvas.drawRect(Rect.fromLTWH(x - size.width * .22, 0, size.width * .18, size.height),
+      Paint()..shader = const LinearGradient(colors: [Colors.transparent, Color(0xAA55EFFF), Color(0x885E53FF), Colors.transparent]).createShader(Rect.fromLTWH(x - size.width * .22, 0, size.width * .18, size.height)));
+  }
+  @override bool shouldRepaint(_LightSweep old) => old.progress != progress;
+}
+
+class _TeamLaunch extends StatefulWidget {
+  const _TeamLaunch(this.count); final int count;
+  @override State<_TeamLaunch> createState() => _TeamLaunchState();
+}
+class _TeamLaunchState extends State<_TeamLaunch> {
+  @override void initState() { super.initState(); Future<void>.delayed(const Duration(milliseconds: 520), () {
+    if (mounted) openLobby(context, 'TEAMS', '${widget.count} ضد ${widget.count}');
+  }); }
+  @override Widget build(BuildContext context) => const Scaffold(backgroundColor: Color(0xFF07132D),
+    body: Center(child: CircularProgressIndicator(color: Color(0xFF64EEFF))));
 }

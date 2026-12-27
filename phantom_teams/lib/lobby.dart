@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'music.dart';
 import 'profile.dart';
 import 'progress.dart';
 
@@ -136,7 +137,10 @@ class _RadarState extends State<_Radar> with SingleTickerProviderStateMixin {
               ])));
 }
 
-void openJoin(BuildContext context) => _overlay(context, (_) => const _Join());
+void openJoin(BuildContext context) {
+  setRoomMusicPaused(true);
+  _overlay(context, (_) => const _Join(), mustStay: true);
+}
 
 class _Join extends StatefulWidget {
   const _Join();
@@ -154,6 +158,7 @@ class _JoinState extends State<_Join> {
     }
     final nav = Navigator.of(context);
     nav.pop();
+    setRoomMusicPaused(true);
     nav.push(_roomRoute(const _Lobby('FREE FOR ALL', 6, 6, _botCode, bots: 4)));
   }
 
@@ -173,7 +178,7 @@ class _JoinState extends State<_Join> {
                 child: Row(children: [
                   const SizedBox(width: 90),
                   Expanded(child: Center(child: Text('JOIN ROOM', style: _s(58)))),
-                  _button(const Icon(Icons.close, color: Colors.white, size: 50), () => Navigator.pop(context)),
+                  _button(const Icon(Icons.close, color: Colors.white, size: 50), () { Navigator.pop(context); setRoomMusicPaused(false); }),
                 ])),
             const SizedBox(height: 40),
             SizedBox(
@@ -212,6 +217,7 @@ void openLobby(BuildContext context, String title, String size) {
   final count = numbers.fold(0, (a, b) => a + b);
   final teams = title == 'TEAMS';
   Navigator.pop(context);
+  setRoomMusicPaused(true);
   Navigator.push(
       context,
       _roomRoute(_Lobby(teams ? 'TEAMS' : 'FREE FOR ALL', count, teams ? numbers.first : count, _newCode())));
@@ -247,7 +253,7 @@ class _BackState extends State<_Back> {
       onTapDown: (_) => _hold(true),
       onTapUp: (_) => _hold(false),
       onTapCancel: () => _hold(false),
-      onTap: () => Navigator.pop(context),
+      onTap: () { Navigator.pop(context); setRoomMusicPaused(false); },
       child: AnimatedScale(
           scale: _held ? 1.15 : 1,
           duration: const Duration(milliseconds: 120),
@@ -856,6 +862,7 @@ class _NameBoxState extends State<_NameBox> {
     if (_name.trim().isEmpty) return;
     profile.setName(_name.trim());
     Navigator.pop(context);
+    setRoomMusicPaused(false);
   }
 
   @override

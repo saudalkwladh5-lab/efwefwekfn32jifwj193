@@ -1,20 +1,38 @@
+﻿import 'dart:async';
+
 import 'package:audioplayers/audioplayers.dart';
 import 'package:material_ui/material_ui.dart';
 import 'settings.dart';
 
-// tells the music when another screen covers the main menu
+// Keeps menu music active across ordinary menu pages.
 final menuRoutes = RouteObserver<PageRoute<dynamic>>();
+
+// Set only while the actual game room/match is on screen.
+bool roomMusicPaused = false;
+Future<void> Function(bool paused)? _musicRoomControl;
+
+void setRoomMusicPaused(bool paused) {
+  roomMusicPaused = paused;
+  final control = _musicRoomControl;
+  if (control != null) {
+    unawaited(control(paused));
+  }
+}
 
 class MenuMusic extends StatefulWidget {
   const MenuMusic({super.key, required this.child});
+
   final Widget child;
+
   @override
   State<MenuMusic> createState() => _MenuMusicState();
 }
 
-class _MenuMusicState extends State<MenuMusic> with RouteAware, WidgetsBindingObserver {
-  final _player = AudioPlayer();
-  bool _onMenu = true, _front = true;
+class _MenuMusicState extends State<MenuMusic>
+    with RouteAware, WidgetsBindingObserver {
+  final AudioPlayer _player = AudioPlayer();
+  bool _onMenu = true;
+  bool _front = true;
 
   @override
   void initState() {
@@ -22,66 +40,103 @@ class _MenuMusicState extends State<MenuMusic> with RouteAware, WidgetsBindingOb
     WidgetsBinding.instance.addObserver(this);
     settings.addListener(_volume);
     settings.load();
-    _play();
+
+    _musicRoomControl = (paused) async {
+      if (paused) {
+        _onMenu = false;
+        await _pause();
+      } else {
+        _onMenu = true;
+        await _play();
+      }
+    };
+
+    unawaited(_play());
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
-    if (route is PageRoute<dynamic>) menuRoutes.subscribe(this, route);
+    if (route is PageRoute<dynamic>) {
+      menuRoutes.subscribe(this, route);
+    }
   }
 
   Future<void> _play() async {
-    if (!_onMenu || !_front || _player.state == PlayerState.playing) return;
+    if (!_onMenu || !_front || _player.state == PlayerState.playing) {
+      return;
+    }
+
     try {
       if (_player.state == PlayerState.paused) {
         await _player.resume();
       } else {
         await _player.setReleaseMode(ReleaseMode.loop);
-        await _player.play(AssetSource('sfx/menu.mp3'), volume: settings.music * .5);
+        await _player.play(
+          AssetSource('sfx/menu.mp3'),
+          volume: settings.music * .5,
+        );
       }
     } catch (_) {
-      // a browser blocks sound until the first touch, which tries again
+      // Audio may be blocked until the first user interaction.
     }
   }
 
-  void _volume() => _player.setVolume(settings.music * .5).catchError((Object _) {});
+  void _volume() {
+    unawaited(_player.setVolume(settings.music * .5).catchError((Object _) {}));
+  }
 
-  void _pause() => _player.pause().catchError((Object _) {});
+  Future<void> _pause() async {
+    try {
+      await _player.pause();
+    } catch (_) {
+      // The player may already be disposed.
+    }
+  }
 
   @override
   void didPushNext() {
-    _onMenu = false;
-    _pause();
+    if (roomMusicPaused) {
+      _onMenu = false;
+      unawaited(_pause());
+    }
   }
 
   @override
   void didPopNext() {
-    _onMenu = true;
-    _play();
+    if (!roomMusicPaused) {
+      _onMenu = true;
+      unawaited(_play());
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _front = state == AppLifecycleState.resumed;
     if (_front) {
-      _play();
+      unawaited(_play());
     } else {
-      _pause();
+      unawaited(_pause());
     }
   }
 
   @override
   void dispose() {
+    _musicRoomControl = null;
     menuRoutes.unsubscribe(this);
     settings.removeListener(_volume);
     WidgetsBinding.instance.removeObserver(this);
-    _player.dispose();
+    unawaited(_player.dispose());
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) =>
-      Listener(behavior: HitTestBehavior.translucent, onPointerDown: (_) => _play(), child: widget.child);
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => unawaited(_play()),
+      child: widget.child,
+    );
+  }
 }

@@ -1,3 +1,4 @@
+import 'online.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:ar_flutter_plugin_plus/ar_flutter_plugin_plus.dart';
@@ -29,6 +30,7 @@ Future<void> main() async {
       [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   await progress.load();
+  await initOnline();
   runApp(MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: ThemeData(brightness: Brightness.dark),
