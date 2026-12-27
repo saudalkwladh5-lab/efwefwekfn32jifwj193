@@ -37,8 +37,10 @@ class _WeaponLayerState extends State<WeaponLayer>
   ui.Codec? weaponFrames, shotFrames;
   final sound = AudioPlayer();
   // several players take turns, so a new shot never cuts off the one before it
-  final shotPlayers = List.generate(4, (_) => AudioPlayer());
+  final shotPlayers = List.generate(8, (_) => AudioPlayer());
   int nextPlayer = 0;
+  // the pistol: one shot for each press
+  static const fastShot = Duration(milliseconds: 220);
   String? reloadSound, shotSound;
   ui.Image? frame;
 
@@ -65,11 +67,29 @@ class _WeaponLayerState extends State<WeaponLayer>
       return Uint8List.sublistView(bytes, at - size, at);
     }
 
-    final reloadAudio = part(), shotAudio = part(), shotPictures = part();
+    var reloadAudio = part();
+    final shotAudio = part();
+    var shotPictures = part();
+    var reloadPictures = Uint8List.sublistView(bytes, at);
+    if (rifle) {
+      // the SCAR's look and reload come from its video; only its shot sound is from rifle.bin
+      final video = await rootBundle.load('assets/models/rifle_v2.bin');
+      final all = video.buffer.asUint8List(video.offsetInBytes, video.lengthInBytes);
+      var next = 0;
+      Uint8List piece() {
+        final size = video.getUint32(next, Endian.little);
+        next += 4 + size;
+        return Uint8List.sublistView(all, next - size, next);
+      }
+
+      reloadAudio = piece();
+      shotPictures = piece();
+      reloadPictures = Uint8List.sublistView(all, next);
+    }
     reloadSound = await save('${name}_reload.m4a', reloadAudio);
     shotSound = await save('${name}_shot.m4a', shotAudio);
     final shots = await ui.instantiateImageCodec(shotPictures);
-    final codec = await ui.instantiateImageCodec(Uint8List.sublistView(bytes, at));
+    final codec = await ui.instantiateImageCodec(reloadPictures);
     if (!mounted) {
       shots.dispose();
       return codec.dispose();
@@ -159,14 +179,19 @@ class _WeaponLayerState extends State<WeaponLayer>
       if (mounted) setState(() => flash = false);
     });
     // the flash shows on the aiming pose first, then the pistol kicks
-    await Future.delayed(const Duration(milliseconds: 45));
+    await Future.delayed(Duration(milliseconds: rifle ? 45 : 16));
     if (!mounted) return;
-    await animate(shotFrames, const Duration(milliseconds: 36));
-    final rest = shot - clock.elapsed;
+    // the pistol's kick is squeezed so it fits between two fast shots
+    await animate(
+        shotFrames,
+        rifle
+            ? const Duration(milliseconds: 36)
+            : Duration(milliseconds: 130 ~/ (shotFrames?.frameCount ?? 1)));
+    final rest = (rifle ? shot : fastShot) - clock.elapsed;
     if (rest > Duration.zero) await Future.delayed(rest);
     if (!mounted) return;
     busy = false;
-    if (ammo == 0) reload();
+    if (ammo == 0) await reload();
   }
 
   Future<void> reload() async {
@@ -222,13 +247,14 @@ class _WeaponLayerState extends State<WeaponLayer>
   // moved this far down (in the design picture) so no gap shows under the hands
   static const drop = 30.0;
 
-  // the SCAR pictures were cut out of a 1664 x 720 view in the middle of the screen
-  static const videoW = 1664.0, videoH = 720.0, cutLeft = 230.0;
-  static const muzzle = Offset(1055, 297);
+  // the SCAR pictures are the 1280 x 720 video, without the empty 34 on its left
+  static const videoW = 1280.0, videoH = 720.0, cutLeft = 34.0;
+  static const muzzle = Offset(684, 233);
 
   // where the tip of the barrel is, counted from the middle of the screen
   Offset tip(Size screen) => rifle
-      ? (muzzle - const Offset(videoW / 2, videoH / 2)) * (screen.height / videoH)
+      ? Offset(screen.width / 2, -screen.height / 2) +
+          Offset(muzzle.dx - videoW, muzzle.dy) * (screen.height / videoH)
       : const Offset((893 - 785) / 941, (515 + drop - 477) / 941) * screen.height;
 
   Widget scar(Size screen) {
@@ -245,7 +271,7 @@ class _WeaponLayerState extends State<WeaponLayer>
           child: picture);
     }
     return Positioned(
-        left: screen.width / 2 + (cutLeft - videoW / 2) * u,
+        right: 0,
         top: 0,
         width: (videoW - cutLeft) * u,
         height: screen.height,

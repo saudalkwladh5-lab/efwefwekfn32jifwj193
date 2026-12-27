@@ -69,6 +69,7 @@ flutter:
     - assets/models/fps_pistol.glb
     - assets/models/pistol_ios.bin
     - assets/models/rifle.bin
+    - assets/models/rifle_v2.bin
     - assets/models/drone_alpha.glb
     - assets/models/drone_phantom.glb
     - assets/models/drone_guardian.glb
