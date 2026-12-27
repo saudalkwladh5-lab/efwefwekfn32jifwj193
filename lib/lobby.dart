@@ -1,3 +1,4 @@
+import 'account.dart';
 import 'match.dart';
 import 'dart:async';
 import 'dart:math';
@@ -1127,9 +1128,9 @@ class CoinPill extends StatelessWidget {
             child: Text('PA', style: _s(23, const Color(0xFF3A1D6E)))),
         Expanded(
             child: ListenableBuilder(
-                listenable: profile,
+                listenable: Listenable.merge([profile, serverCoins]),
                 builder: (_, __) => FittedBox(
-                    fit: BoxFit.scaleDown, child: Text('${profile.coins}', style: _s(34))))),
+                    fit: BoxFit.scaleDown, child: Text('${serverCoins.value ?? profile.coins}', style: _s(34))))),
       ]));
 }
 

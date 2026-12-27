@@ -1,0 +1,217 @@
+import 'dart:math';
+import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+// the publishable key is meant to be inside the app. Never put a secret key here.
+Future<void> initAccount() => Supabase.initialize(
+    url: 'https://ggzsozswelaulowkbtje.supabase.co',
+    anonKey: 'sb_publishable_ZO38tg_knLpAuAyNT9K0Hg_sfqt31nu');
+
+/// coins on the server; null while signed out
+final serverCoins = ValueNotifier<int?>(null);
+
+SupabaseClient get _db => Supabase.instance.client;
+
+Future<void> refreshCoins() async {
+  if (_db.auth.currentUser == null) {
+    serverCoins.value = null;
+    return;
+  }
+  try {
+    final a = await _db.rpc('my_account');
+    serverCoins.value = a?['coins'] as int?;
+  } catch (_) {}
+}
+
+String _uuid() {
+  final r = Random.secure();
+  final b = List.generate(16, (_) => r.nextInt(256));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+  return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
+}
+
+const _gold = Color(0xFFFFB62E), _navy = Color(0xFF0E2046);
+TextStyle _t(double s, [Color c = Colors.white]) =>
+    TextStyle(fontSize: s, color: c, fontWeight: FontWeight.w900);
+
+class AccountScreen extends StatefulWidget {
+  const AccountScreen({super.key});
+  @override
+  State<AccountScreen> createState() => _AccountState();
+}
+
+class _AccountState extends State<AccountScreen> {
+  List<Map<String, dynamic>> wheel = [];
+  final pending = <String, String>{}; // same id is resent after a lost connection
+  double turns = 0;
+  bool busy = false;
+  String message = '';
+  late final sub = _db.auth.onAuthStateChange.listen((_) => load(), onError: (_) {
+    if (mounted) setState(() => message = 'لم يتم تسجيل الدخول، حاول مرة أخرى');
+  });
+
+  @override
+  void initState() {
+    super.initState();
+    sub;
+    load();
+  }
+
+  @override
+  void dispose() {
+    sub.cancel();
+    super.dispose();
+  }
+
+  Future<void> load() async {
+    await refreshCoins();
+    if (_db.auth.currentUser != null) {
+      try {
+        wheel = await _db.from('prizes').select('id, coins').eq('game_id', 'wheel').order('id');
+      } catch (_) {
+        message = 'تعذر الاتصال بالسيرفر';
+      }
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> google() async {
+    try {
+      await _db.auth.signInWithOAuth(OAuthProvider.google,
+          redirectTo: 'phantomar://login',
+          authScreenLaunchMode: LaunchMode.externalApplication,
+          queryParams: {'prompt': 'select_account'});
+    } catch (_) {
+      if (mounted) setState(() => message = 'تعذر فتح Google');
+    }
+  }
+
+  Future<void> play(String game) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      message = '';
+    });
+    try {
+      final r = await _db.rpc('play',
+          params: {'p_game': game, 'p_request': pending.putIfAbsent(game, _uuid)});
+      pending.remove(game);
+      if (!mounted) return;
+      if (r['ok'] != true) {
+        message = switch (r['error']) {
+          'not_enough_coins' => 'رصيدك لا يكفي',
+          'too_many_requests' => 'انتظر دقيقة ثم حاول',
+          _ => 'تعذر تنفيذ الطلب',
+        };
+      } else {
+        final i = wheel.indexWhere((p) => p['id'] == r['prize_id']);
+        if (game == 'wheel' && i >= 0) {
+          // five full turns, then stop with the won slice under the pointer
+          setState(() => turns = turns.ceilToDouble() + 5 + 1 - (i + 0.5) / wheel.length);
+          await Future.delayed(const Duration(seconds: 4));
+        }
+        if (!mounted) return;
+        message = 'ربحت ${r['won']} PA';
+        serverCoins.value = r['coins'] as int;
+      }
+    } catch (_) {
+      message = 'انقطع الاتصال، اضغط مرة أخرى';
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  Widget button(String text, Color color, VoidCallback? tap) => Padding(
+      padding: const EdgeInsets.all(6),
+      child: FilledButton(
+          style: FilledButton.styleFrom(
+              backgroundColor: color, minimumSize: const Size(260, 52)),
+          onPressed: tap,
+          child: Text(text, style: _t(18))));
+
+  @override
+  Widget build(BuildContext context) {
+    final signedIn = _db.auth.currentUser != null;
+    return Scaffold(
+      backgroundColor: _navy,
+      body: SafeArea(
+        child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Stack(children: [
+            Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (signedIn && wheel.isNotEmpty) ...[
+                    Column(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.arrow_drop_down, color: _gold, size: 48),
+                      AnimatedRotation(
+                        turns: turns,
+                        duration: const Duration(seconds: 4),
+                        curve: Curves.easeOutCubic,
+                        child: CustomPaint(
+                            size: const Size(260, 260),
+                            painter: _Wheel([for (final p in wheel) p['coins'] as int])),
+                      ),
+                    ]),
+                    const SizedBox(width: 40),
+                  ],
+                  Column(mainAxisSize: MainAxisSize.min, children: [
+                    if (!signedIn) ...[
+                      Text('سجّل الدخول', style: _t(28)),
+                      button('المتابعة بحساب Google', const Color(0xFF1E6FE8), google),
+                      button('المتابعة بحساب Facebook', const Color(0xFF1877F2),
+                          () => setState(() => message = 'Facebook قريباً')),
+                    ] else ...[
+                      ValueListenableBuilder(
+                          valueListenable: serverCoins,
+                          builder: (_, c, __) => Text('رصيدك ${c ?? '...'} PA', style: _t(28, _gold))),
+                      button('لف العجلة (مجانية يومياً، ثم 100)', const Color(0xFF399B79),
+                          busy ? null : () => play('wheel')),
+                      button('افتح صندوق الحظ (250)', const Color(0xFF8A4FD8),
+                          busy ? null : () => play('box')),
+                      TextButton(
+                          onPressed: busy ? null : () => _db.auth.signOut(),
+                          child: Text('تسجيل الخروج', style: _t(15))),
+                    ],
+                    const SizedBox(height: 8),
+                    Text(message, style: _t(20, _gold)),
+                  ]),
+                ]),
+              ),
+            ),
+            IconButton.filled(
+                onPressed: () => Navigator.pop(context), icon: const Icon(Icons.arrow_back)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _Wheel extends CustomPainter {
+  const _Wheel(this.values);
+  final List<int> values;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.width / 2, step = 2 * pi / values.length;
+    canvas.translate(r, r);
+    for (var i = 0; i < values.length; i++) {
+      canvas.drawArc(Rect.fromCircle(center: Offset.zero, radius: r), -pi / 2 + i * step, step, true,
+          Paint()..color = Colors.primaries[i * 3 % Colors.primaries.length]);
+      final label = TextPainter(
+          text: TextSpan(text: '${values[i]}', style: _t(20)),
+          textDirection: TextDirection.ltr)
+        ..layout();
+      canvas.save();
+      canvas.rotate((i + 0.5) * step);
+      label.paint(canvas, Offset(-label.width / 2, -r * 0.75));
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Wheel old) => old.values.join() != values.join();
+}

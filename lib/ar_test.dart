@@ -25,6 +25,7 @@ import 'music.dart';
 import 'progress.dart';
 import 'settings.dart';
 import 'weapon.dart';
+import 'account.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -32,6 +33,8 @@ Future<void> main() async {
       [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   await progress.load();
+  await initAccount();
+  refreshCoins();
   runApp(MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: ThemeData(brightness: Brightness.dark),

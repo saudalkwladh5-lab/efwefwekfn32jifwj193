@@ -4,6 +4,7 @@ import 'menu_live.dart';
 import 'lobby.dart';
 import 'settings.dart';
 import 'music.dart';
+import 'account.dart';
 
 const _gold = Color(0xFFFFB62E), _teal = Color(0xFF27D9C3), _blue = Color(0xFF1E9BFF);
 
@@ -145,7 +146,10 @@ class Home extends StatelessWidget {
                             listenable: Listenable.merge([progress, settings]),
                             builder: (_, __) => Stack(children: [
                                   const Positioned.fill(child: MenuLive()),
-                                  at(1364, 30, 1546, 95, const CoinPill()),
+                                  at(1364, 30, 1546, 95, GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () => _go(context, const AccountScreen()),
+                                      child: const CoinPill())),
                                   value(1380, 810, 1636, 877, const Color(0xFF182748), SizedBox(width: 250, child: Column(children: [
                                     Text('${tr('المستوى', 'Level')} ${progress.rank + 1}  •  ${progress.xp} XP', style: _t(22)),
                                     const SizedBox(height: 8),
