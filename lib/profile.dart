@@ -21,7 +21,7 @@ class Profile extends ChangeNotifier {
     final s = _s ??= await SharedPreferences.getInstance();
     name = s.getString('p_user') ?? '';
     _weapon = s.getInt('p_weapon') ?? 0;
-    coins = s.getInt('p_coins') ?? 0;
+    coins = 0; // coins live on the server only
     _today = s.getInt('p_today') ?? 0;
     _day = s.getString('p_day') ?? '';
     notifyListeners();

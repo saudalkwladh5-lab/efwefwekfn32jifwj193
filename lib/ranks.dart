@@ -143,27 +143,6 @@ class RanksPage extends StatelessWidget {
       );
 }
 
-// call this when a real match ends
-Future<void> finishMatch(BuildContext context, String id,
-    {required bool won, bool withFriends = false}) async {
-  final news =
-      await progress.record(id, won: won, withFriends: withFriends);
-  if (news.isEmpty || !context.mounted) return;
-  await showGeneralDialog<void>(
-    context: context,
-    barrierDismissible: true,
-    barrierLabel: 'close',
-    transitionDuration: const Duration(milliseconds: 600),
-    pageBuilder: (_, __, ___) => AlertDialog(
-        backgroundColor: const Color(0xFFFFFFFF),
-        icon: badge(progress.rank, 100),
-        title: Text(news.join('\n'), textDirection: TextDirection.rtl)),
-    transitionBuilder: (_, a, __, child) => ScaleTransition(
-        scale: CurvedAnimation(parent: a, curve: Curves.elasticOut),
-        child: child),
-  );
-}
-
 class Faq extends StatelessWidget {
   const Faq(this.q, this.a, {super.key});
   final String q, a;

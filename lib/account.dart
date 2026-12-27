@@ -1,11 +1,48 @@
 import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'progress.dart';
+import 'package:url_launcher/url_launcher.dart' show closeInAppWebView;
 
 // the publishable key is meant to be inside the app. Never put a secret key here.
-Future<void> initAccount() => Supabase.initialize(
-    url: 'https://ggzsozswelaulowkbtje.supabase.co',
-    anonKey: 'sb_publishable_ZO38tg_knLpAuAyNT9K0Hg_sfqt31nu');
+Future<void> initAccount() async {
+  await Supabase.initialize(
+      url: 'https://ggzsozswelaulowkbtje.supabase.co',
+      anonKey: 'sb_publishable_ZO38tg_knLpAuAyNT9K0Hg_sfqt31nu');
+  // close the in-game Google window once the player is back
+  _db.auth.onAuthStateChange.listen((s) async {
+    if (s.event == AuthChangeEvent.signedOut) {
+      serverCoins.value = null;
+      progress.sync(null);
+    } else {
+      refreshCoins();
+    }
+    if (s.event == AuthChangeEvent.signedIn) {
+      try {
+        await closeInAppWebView();
+      } catch (_) {}
+    }
+  }, onError: (_) {});
+}
+
+/// a guest also gets a server account, tied to this install
+Future<void> signInGuest() async {
+  try {
+    await _db.auth.signInAnonymously().timeout(const Duration(seconds: 8));
+  } catch (_) {}
+}
+
+/// Google's page inside the game, not in the separate browser app
+Future<bool> signInGoogle() async {
+  try {
+    return await _db.auth.signInWithOAuth(OAuthProvider.google,
+        redirectTo: 'phantomar://login',
+        authScreenLaunchMode: LaunchMode.inAppBrowserView,
+        queryParams: {'prompt': 'select_account'});
+  } catch (_) {
+    return false;
+  }
+}
 
 /// coins on the server; null while signed out
 final serverCoins = ValueNotifier<int?>(null);
@@ -20,6 +57,8 @@ Future<void> refreshCoins() async {
   try {
     final a = await _db.rpc('my_account');
     serverCoins.value = a?['coins'] as int?;
+    final p = await _db.from('player_progress').select().maybeSingle();
+    progress.sync(p);
   } catch (_) {}
 }
 
@@ -78,14 +117,7 @@ class _AccountState extends State<AccountScreen> {
   }
 
   Future<void> google() async {
-    try {
-      await _db.auth.signInWithOAuth(OAuthProvider.google,
-          redirectTo: 'phantomar://login',
-          authScreenLaunchMode: LaunchMode.externalApplication,
-          queryParams: {'prompt': 'select_account'});
-    } catch (_) {
-      if (mounted) setState(() => message = 'تعذر فتح Google');
-    }
+    if (!await signInGoogle() && mounted) setState(() => message = 'تعذر فتح Google');
   }
 
   Future<void> play(String game) async {
@@ -161,8 +193,6 @@ class _AccountState extends State<AccountScreen> {
                     if (!signedIn) ...[
                       Text('سجّل الدخول', style: _t(28)),
                       button('المتابعة بحساب Google', const Color(0xFF1E6FE8), google),
-                      button('المتابعة بحساب Facebook', const Color(0xFF1877F2),
-                          () => setState(() => message = 'Facebook قريباً')),
                     ] else ...[
                       ValueListenableBuilder(
                           valueListenable: serverCoins,
@@ -171,9 +201,12 @@ class _AccountState extends State<AccountScreen> {
                           busy ? null : () => play('wheel')),
                       button('افتح صندوق الحظ (250)', const Color(0xFF8A4FD8),
                           busy ? null : () => play('box')),
-                      TextButton(
-                          onPressed: busy ? null : () => _db.auth.signOut(),
-                          child: Text('تسجيل الخروج', style: _t(15))),
+                      if (_db.auth.currentUser!.isAnonymous)
+                        button('الدخول بـGoogle (رصيد الضيف لا ينتقل)', const Color(0xFF1E6FE8), google)
+                      else
+                        TextButton(
+                            onPressed: busy ? null : () => _db.auth.signOut(),
+                            child: Text('تسجيل الخروج', style: _t(15))),
                     ],
                     const SizedBox(height: 8),
                     Text(message, style: _t(20, _gold)),
