@@ -209,23 +209,16 @@ class _WeaponLayerState extends State<WeaponLayer>
 
   // raises the sight to the eye, or lowers it
   Future<void> aim(bool on) async {
-    final codec = on ? adsIn : adsOut;
-    if (codec == null || on == aimed) return;
+    if (on == aimed) return;
     if (on) scoped.value = true;
-    final count = codec.frameCount;
     final clock = Stopwatch()..start();
-    for (var i = 0; i < count; i++) {
-      final picture = (await codec.getNextFrame()).image;
-      final wait = Duration(microseconds: 30000 * i) - clock.elapsed;
-      if (wait > Duration.zero) await Future.delayed(wait);
-      if (!mounted) return picture.dispose();
-      final old = aimFrame;
-      final part = i / (count - 1);
-      setState(() {
-        aimFrame = picture;
-        aimT = on ? part : 1 - part;
-      });
-      old?.dispose();
+    var part = 0.0;
+    while (part < 1) {
+      await Future.delayed(const Duration(milliseconds: 16));
+      if (!mounted) return;
+      part = math.min(1.0, clock.elapsedMilliseconds / 220);
+      final eased = part * part * (3 - 2 * part);
+      setState(() => aimT = on ? eased : 1 - eased);
     }
     aimed = on;
     if (!on) dropAim();
@@ -252,7 +245,7 @@ class _WeaponLayerState extends State<WeaponLayer>
   // plays the firing video while the shooting lasts
   Future<void> roll(Future<void>? before) async {
     await before;
-    final codec = aimed ? adsFire : fireFrames;
+    final codec = fireFrames;
     if (codec == null) return;
     final clock = Stopwatch()..start();
     var count = 0;
@@ -549,9 +542,9 @@ class _WeaponLayerState extends State<WeaponLayer>
         screen.height * (1 + rifleDrop) - videoH * u,
         (videoW - cutLeft + stock) * u,
         videoH * u);
-    final v = screen.height / videoH;
-    final sight = Rect.fromLTWH(screen.width / 2 - 605 * v, 0,
-        (videoW - cutLeft + stock) * v, screen.height);
+    final v = screen.height / videoH * 1.5;
+    final sight = Rect.fromLTWH(screen.width / 2 - 755 * v, screen.height / 2 - 395 * v,
+        (videoW - cutLeft + stock) * v, videoH * v);
     return Positioned.fromRect(
         rect: Rect.lerp(hip, sight, aimT)!, child: IgnorePointer(child: picture));
   }
