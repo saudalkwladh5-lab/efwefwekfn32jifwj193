@@ -494,7 +494,7 @@ class _WeaponLayerState extends State<WeaponLayer>
                   child: Transform.translate(
                       // from the middle of the screen to the tip of the barrel
                       offset: tip(screen),
-                      child: const Center(
+                      child: Center(
                       child: SizedBox(
                           width: rifle ? 34 : 80,
                           height: rifle ? 34 : 80,
