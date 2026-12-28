@@ -29,6 +29,12 @@ class _WeaponLayerState extends State<WeaponLayer>
   ui.Image? fireFrame;
   bool shooting = false;
   Future<void>? rolling;
+  // aiming through the sight: the way in, the way out and the firing, all from the video
+  ui.Codec? adsIn, adsOut, adsFire;
+  ui.Image? aimFrame;
+  bool aimed = false;
+  // 0 is the weapon at the hip, 1 is the eye behind the sight
+  double aimT = 0;
   // the SCAR's sound: one unbroken burst of 30 shots, and the echo after the last one
   final autoPlayer = AudioPlayer(), tailPlayer = AudioPlayer();
   bool held = false, reloading = false;
@@ -113,6 +119,9 @@ class _WeaponLayerState extends State<WeaponLayer>
       final video = await rootBundle.load('assets/weapons/scar_fire.webp');
       fireFrames = await ui.instantiateImageCodec(
           video.buffer.asUint8List(video.offsetInBytes, video.lengthInBytes));
+      adsIn = await codecOf('assets/weapons/ads_in.webp');
+      adsOut = await codecOf('assets/weapons/ads_out.webp');
+      adsFire = await codecOf('assets/weapons/ads_fire.webp');
     }
     reloadSound = await save('${name}_reload.m4a', reloadAudio);
     shotSound = await save('${name}_shot.m4a', shotAudio);
@@ -191,10 +200,56 @@ class _WeaponLayerState extends State<WeaponLayer>
     old?.dispose();
   }
 
+  Future<ui.Codec> codecOf(String asset) async {
+    final data = await rootBundle.load(asset);
+    return ui.instantiateImageCodec(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+  }
+
+  // raises the sight to the eye, or lowers it
+  Future<void> aim(bool on) async {
+    final codec = on ? adsIn : adsOut;
+    if (codec == null || on == aimed) return;
+    final count = codec.frameCount;
+    final clock = Stopwatch()..start();
+    for (var i = 0; i < count; i++) {
+      final picture = (await codec.getNextFrame()).image;
+      final wait = Duration(microseconds: 41667 * i) - clock.elapsed;
+      if (wait > Duration.zero) await Future.delayed(wait);
+      if (!mounted) return picture.dispose();
+      final old = aimFrame;
+      final part = i / (count - 1);
+      setState(() {
+        aimFrame = picture;
+        aimT = on ? part : 1 - part;
+      });
+      old?.dispose();
+    }
+    aimed = on;
+    if (!on) dropAim();
+  }
+
+  void dropAim() {
+    final old = aimFrame;
+    setState(() {
+      aimFrame = null;
+      aimed = false;
+      aimT = 0;
+    });
+    old?.dispose();
+  }
+
+  Future<void> toggleAim() async {
+    if (busy || !rifle || frame == null) return;
+    busy = true;
+    await aim(!aimed);
+    busy = false;
+  }
+
   // plays the firing video while the shooting lasts
   Future<void> roll(Future<void>? before) async {
     await before;
-    final codec = fireFrames;
+    final codec = aimed ? adsFire : fireFrames;
     if (codec == null) return;
     final clock = Stopwatch()..start();
     var count = 0;
@@ -221,6 +276,13 @@ class _WeaponLayerState extends State<WeaponLayer>
     if (busy || weaponFrames == null) return;
     busy = true;
     await rolling;
+    dropAim();
+    adsIn?.dispose();
+    adsOut?.dispose();
+    adsFire?.dispose();
+    adsIn = null;
+    adsOut = null;
+    adsFire = null;
     fireFrames?.dispose();
     fireFrames = null;
     weaponFrames?.dispose();
@@ -335,6 +397,9 @@ class _WeaponLayerState extends State<WeaponLayer>
   Future<void> reload() async {
     if (busy || ammo == magazine) return;
     busy = true;
+    // the weapon comes down from the eye before it is reloaded
+    await aim(false);
+    if (!mounted) return;
     setState(() => reloading = true);
     pulse();
     play(sound, reloadSound);
@@ -357,6 +422,10 @@ class _WeaponLayerState extends State<WeaponLayer>
     shotFrames?.dispose();
     fireFrames?.dispose();
     fireFrame?.dispose();
+    adsIn?.dispose();
+    adsOut?.dispose();
+    adsFire?.dispose();
+    aimFrame?.dispose();
     sound.dispose();
     autoPlayer.dispose();
     tailPlayer.dispose();
@@ -371,12 +440,15 @@ class _WeaponLayerState extends State<WeaponLayer>
   Widget fireButton() => Listener(
       behavior: HitTestBehavior.opaque,
       onPointerDown: (_) {
-        held = true;
+        setState(() => held = true);
         fire();
       },
-      onPointerUp: (_) => held = false,
-      onPointerCancel: (_) => held = false,
-      child: Container(
+      onPointerUp: (_) => setState(() => held = false),
+      onPointerCancel: (_) => setState(() => held = false),
+      child: AnimatedScale(
+          scale: held ? .88 : 1,
+          duration: const Duration(milliseconds: 70),
+          child: Container(
           width: 88,
           height: 88,
           alignment: Alignment.center,
@@ -384,7 +456,7 @@ class _WeaponLayerState extends State<WeaponLayer>
               shape: BoxShape.circle,
               color: const Color(0x0FFFFFFF),
               border: Border.all(color: Colors.white, width: 1.5)),
-          child: const CustomPaint(size: Size(46, 46), painter: _Bullet())));
+          child: const CustomPaint(size: Size(46, 46), painter: _Bullet()))));
 
   Widget ammoGauge() => GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -452,7 +524,7 @@ class _WeaponLayerState extends State<WeaponLayer>
 
   Widget scar(Size screen) {
     final u = screen.height * rifleScale / videoH;
-    final image = fireFrame ?? frame;
+    final image = fireFrame ?? aimFrame ?? frame;
     Widget picture = image == null
         ? const SizedBox.shrink()
         : CustomPaint(painter: _Rifle(image));
@@ -466,13 +538,18 @@ class _WeaponLayerState extends State<WeaponLayer>
               const [0, .45, 1]),
           child: picture);
     }
-    // one fixed place for firing and reloading: only the video itself moves the weapon
-    return Positioned(
-        left: screen.width / 2 + rifleRight * screen.height - (videoW - cutLeft) * u,
-        bottom: -rifleDrop * screen.height,
-        width: (videoW - cutLeft + stock) * u,
-        height: videoH * u,
-        child: IgnorePointer(child: picture));
+    // the place at the hip, and the place behind the sight, where the red dot
+    // (605, 360 in the picture) is the middle of the screen
+    final hip = Rect.fromLTWH(
+        screen.width / 2 + rifleRight * screen.height - (videoW - cutLeft) * u,
+        screen.height * (1 + rifleDrop) - videoH * u,
+        (videoW - cutLeft + stock) * u,
+        videoH * u);
+    final v = screen.height / videoH;
+    final sight = Rect.fromLTWH(screen.width / 2 - 605 * v, 0,
+        (videoW - cutLeft + stock) * v, screen.height);
+    return Positioned.fromRect(
+        rect: Rect.lerp(hip, sight, aimT)!, child: IgnorePointer(child: picture));
   }
 
   // placed as in the 1672 x 941 design picture, whose aiming mark (785, 477) is the middle of the screen
@@ -579,7 +656,27 @@ class _WeaponLayerState extends State<WeaponLayer>
                                 decoration: TextDecoration.none)),
                       ]))))),
       // under the weapon button; the fire button sits at its lower corner
-      Positioned(right: 18, top: 88, child: ammoGauge()),
+      Positioned(
+          right: 18,
+          top: 88,
+          child: _Jiggle(ammo > 0 && ammo < 7 && !reloading, child: ammoGauge())),
+      // aim through the sight, SCAR only
+      if (rifle)
+        Positioned(
+            right: 158,
+            top: 262,
+            child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: toggleAim,
+                child: Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: aimed ? const Color(0x66FFFFFF) : const Color(0x0FFFFFFF),
+                        border: Border.all(color: Colors.white, width: 1.5)),
+                    child: const Icon(Icons.center_focus_strong,
+                        color: Colors.white, size: 30)))),
       Positioned(right: 56, top: 232, child: fireButton()),
       if (ammo == 0 && !reloading && frame != null)
         Positioned(
@@ -599,6 +696,52 @@ class _WeaponLayerState extends State<WeaponLayer>
                         shadows: [Shadow(color: Color(0xCC000000), blurRadius: 2, offset: Offset(0, 1))])))),
     ]);
   }
+}
+
+// a gentle trembling while the magazine is nearly empty
+class _Jiggle extends StatefulWidget {
+  const _Jiggle(this.on, {required this.child});
+  final bool on;
+  final Widget child;
+  @override
+  State<_Jiggle> createState() => _JiggleState();
+}
+
+class _JiggleState extends State<_Jiggle> with SingleTickerProviderStateMixin {
+  late final controller =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 260));
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.on) controller.repeat();
+  }
+
+  @override
+  void didUpdateWidget(_Jiggle old) {
+    super.didUpdateWidget(old);
+    if (widget.on == old.on) return;
+    if (widget.on) {
+      controller.repeat();
+    } else {
+      controller.stop();
+      controller.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+      animation: controller,
+      child: widget.child,
+      builder: (_, child) => Transform.translate(
+          offset: Offset(math.sin(controller.value * 2 * math.pi) * 1.6, 0),
+          child: child));
 }
 
 // draws the SCAR, then its cut right edge again and again down the slope of the stock

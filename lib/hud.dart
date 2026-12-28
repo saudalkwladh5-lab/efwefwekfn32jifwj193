@@ -87,6 +87,7 @@ class _MatchHudState extends State<MatchHud> {
 
   @override
   Widget build(BuildContext context) => Stack(fit: StackFit.expand, children: [
+        const Positioned.fill(child: IgnorePointer(child: _Hurt())),
         Positioned(
             top: 16,
             left: 12,
@@ -180,4 +181,45 @@ class _MatchHudState extends State<MatchHud> {
                         choice(tr('خروج', 'Exit'), false, () => Navigator.pop(context)),
                       ])))),
       ]);
+}
+
+// a soft red light at the edges of the screen when the player is hit
+class _Hurt extends StatefulWidget {
+  const _Hurt();
+  @override
+  State<_Hurt> createState() => _HurtState();
+}
+
+class _HurtState extends State<_Hurt> with SingleTickerProviderStateMixin {
+  late final controller =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 600));
+  int last = playerHealth.value;
+
+  void changed() {
+    if (playerHealth.value < last) controller.reverse(from: 1);
+    last = playerHealth.value;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    playerHealth.addListener(changed);
+  }
+
+  @override
+  void dispose() {
+    playerHealth.removeListener(changed);
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+      opacity: controller,
+      child: const DecoratedBox(
+          decoration: BoxDecoration(
+              gradient: RadialGradient(
+                  radius: 1.1,
+                  colors: [Color(0x00FF0000), Color(0x00FF0000), Color(0x99E00000)],
+                  stops: [0, .55, 1]))));
 }

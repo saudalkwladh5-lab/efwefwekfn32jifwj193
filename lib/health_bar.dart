@@ -23,6 +23,7 @@ Color healthColor(double part) {
   const soft = .03;
   Color mix(Color low, Color high, double edge) =>
       Color.lerp(low, high, ((part - edge + soft) / (soft * 2)).clamp(0.0, 1.0).toDouble())!;
+  if (part <= .25) return red;
   if (part > .60) return mix(yellow, white, .70);
   if (part > .375) return mix(orange, yellow, .50);
   return mix(red, orange, .25);
@@ -40,7 +41,7 @@ class HpBar extends StatelessWidget {
       curve: Curves.easeOut,
       builder: (_, value, __) {
         final part = (value / maxHp).clamp(0.0, 1.0).toDouble();
-        return Row(
+        final bar = Row(
             mainAxisSize: MainAxisSize.min,
             textDirection: TextDirection.ltr,
             children: [
@@ -86,5 +87,30 @@ class HpBar extends StatelessWidget {
                 ),
               ),
             ]);
+        return part > 0 && part <= .25 ? _Pulse(child: bar) : bar;
       });
+}
+
+// a calm beat while the health is very low
+class _Pulse extends StatefulWidget {
+  const _Pulse({required this.child});
+  final Widget child;
+  @override
+  State<_Pulse> createState() => _PulseState();
+}
+
+class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
+  late final controller =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 750))
+        ..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+      opacity: Tween<double>(begin: .45, end: 1).animate(controller), child: widget.child);
 }
