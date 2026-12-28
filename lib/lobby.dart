@@ -1,5 +1,6 @@
 import 'account.dart';
 import 'match.dart';
+import 'room.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:audioplayers/audioplayers.dart';
@@ -155,6 +156,11 @@ class _JoinState extends State<_Join> {
   void _type(String v) {
     if (v != _botCode) {
       setState(() => _code = v);
+      if (v.length == 8) {
+        final nav = Navigator.of(context);
+        nav.pop();
+        nav.push(_roomRoute(RoomScreen(v)));
+      }
       return;
     }
     final nav = Navigator.of(context);
@@ -222,7 +228,9 @@ void openLobby(BuildContext context, String title, String size) {
   Navigator.pop(context);
   Navigator.push(
       context,
-      _roomRoute(_Lobby(teams ? 'TEAMS' : 'FREE FOR ALL', count, teams ? numbers.first : count, _newCode())));
+      _roomRoute(!teams
+          ? RoomScreen(_newCode(), host: true, size: min(count, 3))
+          : _Lobby(teams ? 'TEAMS' : 'FREE FOR ALL', count, teams ? numbers.first : count, _newCode())));
 }
 
 // a cut picture: its body fills w x h and the glow spills around it

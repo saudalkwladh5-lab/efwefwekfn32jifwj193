@@ -166,7 +166,7 @@ class Home extends StatelessWidget {
                                       create: () => _rooms(context, tr('إنشاء غرفة', 'CREATE ROOM'), {
                                             tr('الكل ضد الكل', 'FREE FOR ALL'): [
                                               tr('1 ضد 1', '1 vs 1'),
-                                              for (var i = 3; i <= 6; i++) tr('$i لاعبين', '$i players')
+                                              tr('3 لاعبين', '3 players')
                                             ]
                                           }))),
                                   tap(1137, 262, 1620, 704, () => openTeams(context)),

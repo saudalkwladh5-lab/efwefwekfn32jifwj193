@@ -23,10 +23,14 @@ class _WeaponLayerState extends State<WeaponLayer>
   // the SCAR holds 30 bullets, the pistol 12
   int get magazine => rifle ? 30 : 12;
   // the SCAR keeps firing while the button is held
-  static const autoShot = Duration(milliseconds: 125);
+  static const autoShot = Duration(microseconds: 166667);
+  // the SCAR's firing is the video itself: 48 pictures, a shot every 4 of them
+  ui.Codec? fireFrames;
+  ui.Image? fireFrame;
+  bool shooting = false;
+  Future<void>? rolling;
   // the SCAR's sound: one unbroken burst of 30 shots, and the echo after the last one
   final autoPlayer = AudioPlayer(), tailPlayer = AudioPlayer();
-  int shotCount = 0;
   bool held = false, reloading = false;
   // what one hit takes away
   int get damage => rifle ? 10 : 25;
@@ -105,6 +109,11 @@ class _WeaponLayerState extends State<WeaponLayer>
       shotPictures = piece();
       reloadPictures = Uint8List.sublistView(all, next);
     }
+    if (rifle) {
+      final video = await rootBundle.load('assets/weapons/scar_fire.webp');
+      fireFrames = await ui.instantiateImageCodec(
+          video.buffer.asUint8List(video.offsetInBytes, video.lengthInBytes));
+    }
     reloadSound = await save('${name}_reload.m4a', reloadAudio);
     shotSound = await save('${name}_shot.m4a', shotAudio);
     await prepareShots();
@@ -182,9 +191,38 @@ class _WeaponLayerState extends State<WeaponLayer>
     old?.dispose();
   }
 
+  // plays the firing video while the shooting lasts
+  Future<void> roll(Future<void>? before) async {
+    await before;
+    final codec = fireFrames;
+    if (codec == null) return;
+    final clock = Stopwatch()..start();
+    var count = 0;
+    while (mounted && shooting) {
+      final picture = (await codec.getNextFrame()).image;
+      if (!mounted || !shooting) return picture.dispose();
+      final old = fireFrame;
+      setState(() => fireFrame = picture);
+      old?.dispose();
+      final wait = Duration(microseconds: 41667 * ++count) - clock.elapsed;
+      if (wait > Duration.zero) await Future.delayed(wait);
+    }
+  }
+
+  // back to the aiming pose
+  void rest() {
+    shooting = false;
+    final old = fireFrame;
+    setState(() => fireFrame = null);
+    old?.dispose();
+  }
+
   Future<void> switchWeapon() async {
     if (busy || weaponFrames == null) return;
     busy = true;
+    await rolling;
+    fireFrames?.dispose();
+    fireFrames = null;
     weaponFrames?.dispose();
     shotFrames?.dispose();
     weaponFrames = null;
@@ -242,6 +280,8 @@ class _WeaponLayerState extends State<WeaponLayer>
     if (auto) {
       control(tailPlayer.stop);
       control(autoPlayer.resume);
+      shooting = true;
+      rolling = roll(rolling);
     }
     final clock = Stopwatch()..start();
     var fired = 0;
@@ -250,12 +290,12 @@ class _WeaponLayerState extends State<WeaponLayer>
       if (!auto) bang();
       fired++;
       shake.duration = Duration(milliseconds: auto ? 110 : 220);
-      shake.forward(from: 0);
+      // the SCAR's kick and flash are already in the video
+      if (!auto) shake.forward(from: 0);
       shots.fire(damage);
       setState(() {
         ammo--;
-        // the SCAR flashes only on every fourth shot
-        flash = !auto || shotCount++ % 4 == 0;
+        flash = !auto;
       });
       flashOff?.cancel();
       flashOff = Timer(const Duration(milliseconds: 50), () {
@@ -275,6 +315,7 @@ class _WeaponLayerState extends State<WeaponLayer>
       if (!mounted) return;
     } while (rifle && held && ammo > 0);
     if (auto) {
+      rest();
       control(autoPlayer.stop);
       control(tailPlayer.resume);
     }
@@ -314,6 +355,8 @@ class _WeaponLayerState extends State<WeaponLayer>
     clickPlayer.dispose();
     weaponFrames?.dispose();
     shotFrames?.dispose();
+    fireFrames?.dispose();
+    fireFrame?.dispose();
     sound.dispose();
     autoPlayer.dispose();
     tailPlayer.dispose();
@@ -409,7 +452,7 @@ class _WeaponLayerState extends State<WeaponLayer>
 
   Widget scar(Size screen) {
     final u = screen.height * rifleScale / videoH;
-    final image = frame;
+    final image = fireFrame ?? frame;
     Widget picture = image == null
         ? const SizedBox.shrink()
         : CustomPaint(painter: _Rifle(image));
@@ -569,7 +612,7 @@ class _Rifle extends CustomPainter {
     final paint = Paint()..filterQuality = FilterQuality.low;
     canvas.scale(size.height / h);
     const edge = 6.0;
-    for (var k = _WeaponLayerState.stock; k > 0; k -= 2) {
+    for (var k = w > 1300 ? 0.0 : _WeaponLayerState.stock; k > 0; k -= 2) {
       canvas.drawImageRect(image, Rect.fromLTWH(w - edge, 0, edge, h),
           Rect.fromLTWH(w - edge + k, k * .75, edge, h), paint);
     }
