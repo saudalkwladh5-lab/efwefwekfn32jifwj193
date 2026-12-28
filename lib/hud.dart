@@ -40,26 +40,6 @@ class _MatchHudState extends State<MatchHud> {
     }
   }
 
-  // TEMPORARY, to try the health bar until the fighting is built: delete before publishing
-  Widget trial(String label, VoidCallback onTap) => GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Container(
-          width: 52,
-          height: 30,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(15),
-              color: const Color(0x66000000),
-              border: Border.all(color: Colors.white70)),
-          child: Text(label,
-              textDirection: TextDirection.ltr,
-              style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                  decoration: TextDecoration.none))));
-
   String get time {
     final s = played.elapsed.inSeconds;
     return '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
@@ -133,15 +113,6 @@ class _MatchHudState extends State<MatchHud> {
                   child: ValueListenableBuilder<int>(
                       valueListenable: playerHealth,
                       builder: (_, value, __) => HpBar(value))),
-              const SizedBox(height: 4),
-              Row(
-                  mainAxisSize: MainAxisSize.min,
-                  textDirection: TextDirection.ltr,
-                  children: [
-                    trial('-50', () => damagePlayer(50)),
-                    const SizedBox(width: 8),
-                    trial('+50', () => healPlayer(50)),
-                  ]),
             ]))),
         // death: covers everything, so nothing can be fired
         Positioned.fill(
