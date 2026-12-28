@@ -516,7 +516,7 @@ class _WeaponLayerState extends State<WeaponLayer>
   static const muzzle = Offset(860, 303);
   // its size against the screen height, and where the right edge of its picture
   // is, counted in screen heights from the middle of the screen
-  static const rifleScale = .74, rifleRight = .749, rifleDrop = .018;
+  static const rifleScale = 1.0, rifleRight = .847, rifleDrop = .018;
   // the video is cut at its right edge: this much more carries the stock on
   static const stock = 326.0;
 
