@@ -144,7 +144,7 @@ class _MatchHudState extends State<MatchHud> {
                   // swallows touches so nothing behind the menu reacts
                   behavior: HitTestBehavior.opaque,
                   onTap: () {},
-                  child: ColoredBox(
+                  child: _PauseBox(
                       color: const Color(0x8C000000),
                       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                         choice(tr('متابعة', 'Resume'), true, () => setState(() => paused = false)),
@@ -193,4 +193,18 @@ class _HurtState extends State<_Hurt> with SingleTickerProviderStateMixin {
                   radius: 1.1,
                   colors: [Color(0x00FF0000), Color(0x00FF0000), Color(0x99E00000)],
                   stops: [0, .55, 1]))));
+}
+
+// fades the pause menu in
+class _PauseBox extends StatelessWidget {
+  const _PauseBox({required this.color, required this.child});
+  final Color color;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+      child: ColoredBox(color: color, child: child),
+      builder: (_, t, box) => Opacity(opacity: t, child: box));
 }
