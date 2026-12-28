@@ -23,7 +23,10 @@ class _WeaponLayerState extends State<WeaponLayer>
   // the SCAR holds 30 bullets, the pistol 12
   int get magazine => rifle ? 30 : 12;
   // the SCAR keeps firing while the button is held
-  static const autoShot = Duration(milliseconds: 110);
+  static const autoShot = Duration(milliseconds: 125);
+  // the SCAR's sound: one unbroken burst of 30 shots, and the echo after the last one
+  final autoPlayer = AudioPlayer(), tailPlayer = AudioPlayer();
+  int shotCount = 0;
   bool held = false, reloading = false;
   // what one hit takes away
   int get damage => rifle ? 10 : 25;
@@ -64,6 +67,7 @@ class _WeaponLayerState extends State<WeaponLayer>
     AudioPlayer.global.setAudioContext(mix);
     sound.setAudioContext(mix);
     clickPlayer.setAudioContext(mix);
+    prepareBurst();
     load();
     save('empty_click.wav', _click()).then((path) => clickSound = path);
   }
@@ -141,6 +145,26 @@ class _WeaponLayerState extends State<WeaponLayer>
     }
   }
 
+  Future<void> prepareBurst() async {
+    try {
+      for (final (player, file) in [(autoPlayer, 'scar_auto'), (tailPlayer, 'scar_tail')]) {
+        await player.setAudioContext(mix);
+        await player.setReleaseMode(ReleaseMode.stop);
+        await player.setSource(AssetSource('weapons/$file.wav'));
+      }
+    } catch (e) {
+      debugPrint('sound: $e');
+    }
+  }
+
+  Future<void> control(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (e) {
+      debugPrint('sound: $e');
+    }
+  }
+
   Future<void> bang() async {
     final player = shotPlayers[nextPlayer++ % shotPlayers.length];
     try {
@@ -214,15 +238,24 @@ class _WeaponLayerState extends State<WeaponLayer>
       return;
     }
     busy = true;
+    final auto = rifle;
+    if (auto) {
+      control(tailPlayer.stop);
+      control(autoPlayer.resume);
+    }
+    final clock = Stopwatch()..start();
+    var fired = 0;
     do {
-      final clock = Stopwatch()..start();
       HapticFeedback.mediumImpact();
-      bang();
+      if (!auto) bang();
+      fired++;
+      shake.duration = Duration(milliseconds: auto ? 110 : 220);
       shake.forward(from: 0);
       shots.fire(damage);
       setState(() {
         ammo--;
-        flash = true;
+        // the SCAR flashes only on every fourth shot
+        flash = !auto || shotCount++ % 4 == 0;
       });
       flashOff?.cancel();
       flashOff = Timer(const Duration(milliseconds: 50), () {
@@ -231,13 +264,20 @@ class _WeaponLayerState extends State<WeaponLayer>
       // the flash shows on the aiming pose first, then the weapon kicks
       await Future.delayed(const Duration(milliseconds: 16));
       if (!mounted) return;
-      // the kick is squeezed so it fits between two shots
-      await animate(shotFrames,
-          Duration(milliseconds: (rifle ? 80 : 130) ~/ (shotFrames?.frameCount ?? 1)));
-      final rest = (rifle ? autoShot : fastShot) - clock.elapsed;
+      if (!auto) {
+        // the kick is squeezed so it fits between two shots
+        await animate(shotFrames,
+            Duration(milliseconds: 130 ~/ (shotFrames?.frameCount ?? 1)));
+      }
+      // counted from the first shot, so the shots stay in step with the sound
+      final rest = (auto ? autoShot * fired : fastShot) - clock.elapsed;
       if (rest > Duration.zero) await Future.delayed(rest);
       if (!mounted) return;
     } while (rifle && held && ammo > 0);
+    if (auto) {
+      control(autoPlayer.stop);
+      control(tailPlayer.resume);
+    }
     busy = false;
     pulse();
   }
@@ -275,6 +315,8 @@ class _WeaponLayerState extends State<WeaponLayer>
     weaponFrames?.dispose();
     shotFrames?.dispose();
     sound.dispose();
+    autoPlayer.dispose();
+    tailPlayer.dispose();
     for (final player in shotPlayers) {
       player.dispose();
     }
@@ -423,6 +465,16 @@ class _WeaponLayerState extends State<WeaponLayer>
       builder: (context, child) {
         final t = shake.value;
         final power = shake.isAnimating ? (1 - t) * screen.height * .016 : 0.0;
+        if (rifle) {
+          // straight back towards the player: a touch bigger and lower, never sideways
+          final kick = shake.isAnimating ? 1 - t : 0.0;
+          return Transform.translate(
+              offset: Offset(0, kick * screen.height * .004),
+              child: Transform.scale(
+                  scale: 1 + .012 * kick,
+                  alignment: const Alignment(.5, 1),
+                  child: child));
+        }
         return Transform.translate(
             offset: Offset(math.sin(t * math.pi * 8) * power,
                 math.sin(t * math.pi * 7).abs() * power),
@@ -444,8 +496,8 @@ class _WeaponLayerState extends State<WeaponLayer>
                       offset: tip(screen),
                       child: const Center(
                       child: SizedBox(
-                          width: 80,
-                          height: 80,
+                          width: rifle ? 34 : 80,
+                          height: rifle ? 34 : 80,
                           child: DecoratedBox(
                               decoration: BoxDecoration(
                                   gradient: RadialGradient(colors: [
