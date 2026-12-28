@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'settings.dart';
 import 'damage.dart';
+import 'crosshair.dart';
 
 // Each weapon (pistol or SCAR) is made of pictures (same on iOS and Android), with the buttons, ammo and flash
 class WeaponLayer extends StatefulWidget {
@@ -210,11 +211,12 @@ class _WeaponLayerState extends State<WeaponLayer>
   Future<void> aim(bool on) async {
     final codec = on ? adsIn : adsOut;
     if (codec == null || on == aimed) return;
+    if (on) scoped.value = true;
     final count = codec.frameCount;
     final clock = Stopwatch()..start();
     for (var i = 0; i < count; i++) {
       final picture = (await codec.getNextFrame()).image;
-      final wait = Duration(microseconds: 41667 * i) - clock.elapsed;
+      final wait = Duration(microseconds: 30000 * i) - clock.elapsed;
       if (wait > Duration.zero) await Future.delayed(wait);
       if (!mounted) return picture.dispose();
       final old = aimFrame;
@@ -230,6 +232,7 @@ class _WeaponLayerState extends State<WeaponLayer>
   }
 
   void dropAim() {
+    scoped.value = false;
     final old = aimFrame;
     setState(() {
       aimFrame = null;
@@ -414,6 +417,7 @@ class _WeaponLayerState extends State<WeaponLayer>
 
   @override
   void dispose() {
+    scoped.value = false;
     flashOff?.cancel();
     shake.dispose();
     glow.dispose();
