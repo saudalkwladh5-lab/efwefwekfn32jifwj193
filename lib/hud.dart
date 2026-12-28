@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'health_bar.dart';
 import 'settings.dart';
+import 'weapon.dart';
 
 // Top left of a match: pause button, the time played, and the pause menu.
 // The time only counts up; how a match ends will be decided later.
@@ -79,7 +80,7 @@ class _MatchHudState extends State<MatchHud> {
                     children: [
                   GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: () => setState(() => paused = true),
+                      onTap: () => setState(() => menuOpen.value = paused = true),
                       child: Container(
                           width: 40,
                           height: 40,
@@ -147,7 +148,7 @@ class _MatchHudState extends State<MatchHud> {
                   child: _PauseBox(
                       color: const Color(0x8C000000),
                       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        choice(tr('متابعة', 'Resume'), true, () => setState(() => paused = false)),
+                        choice(tr('متابعة', 'Resume'), true, () => setState(() => menuOpen.value = paused = false)),
                         const SizedBox(height: 14),
                         choice(tr('خروج', 'Exit'), false, () => Navigator.pop(context)),
                       ])))),

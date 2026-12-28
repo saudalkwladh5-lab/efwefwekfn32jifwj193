@@ -13,6 +13,9 @@ import 'damage.dart';
 import 'crosshair.dart';
 
 // Each weapon (pistol or SCAR) is made of pictures (same on iOS and Android), with the buttons, ammo and flash
+// true while the pause menu is open
+final menuOpen = ValueNotifier(false);
+
 class WeaponLayer extends StatefulWidget {
   const WeaponLayer({super.key});
   @override
@@ -74,6 +77,7 @@ class _WeaponLayerState extends State<WeaponLayer>
   @override
   void initState() {
     super.initState();
+    menuOpen.value = false;
     // let the sounds play over each other
     AudioPlayer.global.setAudioContext(mix);
     sound.setAudioContext(mix);
@@ -349,7 +353,7 @@ class _WeaponLayerState extends State<WeaponLayer>
       fired++;
       shake.duration = Duration(milliseconds: auto ? 110 : 220);
       // the SCAR's kick and flash are already in the video
-      if (!auto) shake.forward(from: 0);
+      shake.forward(from: 0);
       shots.fire(damage);
       setState(() {
         ammo--;
@@ -576,7 +580,16 @@ class _WeaponLayerState extends State<WeaponLayer>
   }
 
   // moves the pistol and flash, dying out; never upwards, so no gap opens under the arms
-  Widget shaken(Size screen, Widget child) => AnimatedBuilder(
+  Widget shaken(Size screen, Widget child) => ValueListenableBuilder<bool>(
+      valueListenable: menuOpen,
+      builder: (_, open, moving) => AnimatedSlide(
+          offset: Offset(0, open ? .07 : 0),
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+          child: moving),
+      child: trembling(screen, child));
+
+  Widget trembling(Size screen, Widget child) => AnimatedBuilder(
       animation: shake,
       child: child,
       builder: (context, child) {
@@ -586,7 +599,7 @@ class _WeaponLayerState extends State<WeaponLayer>
           // straight back towards the player: a touch bigger and lower, never sideways
           final kick = shake.isAnimating ? 1 - t : 0.0;
           return Transform.translate(
-              offset: Offset(0, kick * screen.height * .004),
+              offset: Offset(math.sin(t * math.pi * 4) * kick * screen.height * .005, kick * screen.height * .006),
               child: Transform.scale(
                   scale: 1 + .012 * kick,
                   alignment: const Alignment(.5, 1),
