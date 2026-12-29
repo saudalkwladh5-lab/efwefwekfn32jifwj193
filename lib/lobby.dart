@@ -1091,7 +1091,9 @@ class Armory extends StatelessWidget {
                             child: _frame(
                                 edge: profile.weapon == i ? _gold : _cyan.withValues(alpha: .5),
                                 Column(children: [
-                                  Expanded(child: Image.asset('assets/weapons/w${i + 1}.png')),
+                                  Expanded(
+                                      child: Image.asset(
+                                          i == 0 ? 'assets/weapons/armory1.png' : 'assets/weapons/w2.png')),
                                   Padding(
                                       padding: const EdgeInsets.all(14),
                                       child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
