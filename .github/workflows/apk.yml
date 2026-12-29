@@ -1,5 +1,7 @@
 name: apk
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -24,9 +26,28 @@ jobs:
           f=$(ls android/app/build.gradle android/app/build.gradle.kts 2>/dev/null | head -1)
           sed -i -E 's/minSdk(Version)?([ ]*=[ ]*|[ ]+)[A-Za-z0-9_.]+/minSdk = 26/' "$f"
           grep -n "minSdk = 26" "$f"
+      # the same key in every build, so a new version installs over the old one
+      - name: Use the permanent signing key
+        env:
+          KEY: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEY" ]; then echo "::warning::ANDROID_KEYSTORE_B64 is missing, using a temporary key"; exit 0; fi
+          mkdir -p "$HOME/.android"
+          echo "$KEY" | tr -d ' \r\n' | base64 -d > "$HOME/.android/debug.keystore"
+          echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
+          keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android | grep SHA1
       - run: flutter pub get
       - run: flutter build apk --release -t lib/ar_test.dart
       - uses: actions/upload-artifact@v4
         with:
           name: phantom-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+      # the newest build, always at the same download address
+      - name: Publish to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(sed -nE 's/^version:[ ]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' pubspec.yaml)
+          cp build/app/outputs/flutter-apk/app-release.apk phantom-ar.apk
+          gh release create "v$v" --title "PHANTOM AR $v" --notes "PHANTOM AR $v" || true
+          gh release upload "v$v" phantom-ar.apk --clobber
