@@ -18,6 +18,22 @@ import 'profile.dart';
 // true while the pause menu is open
 final menuOpen = ValueNotifier(false);
 
+// the empty see-through part of every picture file is cut away to save memory. This is
+// the part that was kept, as a share of the whole picture
+const _kept = {
+  'scar_fire': Rect.fromLTWH(385 / 954, 245 / 540, 505 / 954, 295 / 540),
+  'scar_auto': Rect.fromLTWH(411 / 954, 226 / 540, 543 / 954, 314 / 540),
+  'ads_in': Rect.fromLTWH(0 / 781, 44 / 512, 781 / 781, 468 / 512),
+  'ads_fire': Rect.fromLTWH(35 / 781, 0 / 512, 725 / 781, 512 / 512),
+  'scar_reload': Rect.fromLTWH(188 / 763, 181 / 432, 575 / 763, 251 / 432),
+  'pistol_ads_in': Rect.fromLTWH(12 / 599, 87 / 366, 587 / 599, 279 / 366),
+  'pistol_ads_fire': Rect.fromLTWH(0 / 599, 0 / 366, 498 / 599, 366 / 366),
+  'pistol_shot': Rect.fromLTWH(299 / 861, 54 / 590, 562 / 861, 536 / 590),
+  'pistol_reload': Rect.fromLTWH(0 / 728, 0 / 378, 651 / 728, 378 / 378),
+  'scar_idle': Rect.fromLTWH(885 / 1908, 517 / 1080, 738 / 1908, 563 / 1080),
+  'pistol_idle': Rect.fromLTWH(461 / 1324, 202 / 688, 722 / 1324, 486 / 688),
+};
+
 class WeaponLayer extends StatefulWidget {
   const WeaponLayer({super.key});
   @override
@@ -30,12 +46,17 @@ class _WeaponLayerState extends State<WeaponLayer>
   int get magazine => rifle ? 30 : 12;
   // the SCAR keeps firing while the button is held: each shot plays its video, picture by
   // picture, 24 a second, with that video's own sound
-  ui.Codec? fireFrames, autoFrames;
+  // every moving picture is decoded before the match needs it, so no animation waits
+  // for its pictures when it starts
+  List<ui.Image> fireFrames = [], autoFrames = [];
+  bool ready = false, reloadReady = false;
+  // where each decoded picture belongs inside the whole picture
+  final cuts = <ui.Image, Rect>{};
   // the SCAR at rest, a sharper picture than the ones that move
   ui.Image? still;
   ui.Image? fireFrame;
   // aiming through the sight: the way in, the way out and the firing, all from the video
-  ui.Codec? adsIn, adsOut, adsFire;
+  List<ui.Image> adsIn = [], adsFire = [];
   ui.Image? aimFrame;
   bool aimed = false;
   // the SCAR's shot: the same sound at the hip and behind the sight
@@ -47,7 +68,7 @@ class _WeaponLayerState extends State<WeaponLayer>
   // the weapon in the hands: the one chosen in the armory
   final bool rifle = profile.weapon == 1;
   // time of one picture of the reload; the SCAR follows its video, 24 pictures a second
-  Duration get reloadStep => Duration(microseconds: rifle ? 83333 : 27000);
+  Duration get reloadStep => Duration(microseconds: rifle ? 83333 : 54000);
   late int ammo = magazine;
   bool busy = false, flash = false;
   Timer? flashOff;
@@ -61,7 +82,7 @@ class _WeaponLayerState extends State<WeaponLayer>
       AnimationController(vsync: this, duration: const Duration(milliseconds: 600));
   // the weapon: one animated picture inside pistol_ios.bin. Its first picture is the aiming pose,
   // so aiming and reloading have exactly the same colours and size
-  ui.Codec? weaponFrames, shotFrames;
+  List<ui.Image> weaponFrames = [], shotFrames = [];
   final sound = AudioPlayer();
   // several players take turns, so a new shot never cuts off the one before it
   final shotPlayers = List.generate(8, (_) => AudioPlayer());
@@ -71,7 +92,7 @@ class _WeaponLayerState extends State<WeaponLayer>
       AudioContextConfig(focus: AudioContextConfigFocus.mixWithOthers).build();
   // the pistol: one shot for each press
   static const fastShot = Duration(milliseconds: 220);
-  String? reloadSound, shotSound;
+  String? shotSound;
   ui.Image? frame;
 
   @override
@@ -89,59 +110,91 @@ class _WeaponLayerState extends State<WeaponLayer>
   }
 
   Future<void> load() async {
-    if (rifle) return loadRifle();
-    final data = await rootBundle.load('assets/models/pistol_ios.bin');
-    final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
-    // the file holds: the reload sound, the shot sound and the shot pictures (each one after
-    // 4 bytes giving its size), then the reload pictures
-    var at = 0;
-    Uint8List part() {
-      final size = data.getUint32(at, Endian.little);
-      at += 4 + size;
-      return Uint8List.sublistView(bytes, at - size, at);
+    // the loading screen stays until shooting and aiming are ready. A file that fails
+    // must not leave it there for ever
+    try {
+      await loadShooting();
+    } catch (e) {
+      debugPrint('weapon: $e');
     }
-
-    final reloadAudio = part();
-    final shotAudio = part();
-    final shotPictures = part();
-    final reloadPictures = Uint8List.sublistView(bytes, at);
-    // the pistol's aiming, from its video
-    adsIn = await codecOf('assets/weapons/pistol_ads_in.webp');
-    adsOut = await codecOf('assets/weapons/pistol_ads_out.webp');
-    adsFire = await codecOf('assets/weapons/pistol_ads_fire.webp');
-    reloadSound = await save('pistol_reload.m4a', reloadAudio);
-    shotSound = await save('pistol_shot.m4a', shotAudio);
-    await prepareShots();
-    final kicks = await ui.instantiateImageCodec(shotPictures);
-    final codec = await ui.instantiateImageCodec(reloadPictures);
-    if (!mounted) {
-      kicks.dispose();
-      return codec.dispose();
+    if (!mounted) return free();
+    setState(() => ready = true);
+    // the reload is the largest, so it is made ready during the first shots
+    try {
+      weaponFrames = await decode('assets/weapons/${rifle ? 'scar' : 'pistol'}_reload.webp');
+    } catch (e) {
+      debugPrint('weapon: $e');
     }
-    shotFrames = kicks;
-    weaponFrames = codec;
-    show((await codec.getNextFrame()).image);
+    if (!mounted) return free();
+    setState(() => reloadReady = true);
   }
 
-  // the SCAR is all from its videos
-  Future<void> loadRifle() async {
-    fireFrames = await codecOf('assets/weapons/scar_fire.webp');
-    autoFrames = await codecOf('assets/weapons/scar_auto.webp');
-    adsIn = await codecOf('assets/weapons/ads_in.webp');
-    adsOut = await codecOf('assets/weapons/ads_out.webp');
-    adsFire = await codecOf('assets/weapons/ads_fire.webp');
-    final sharp = await codecOf('assets/weapons/scar_idle.png');
-    final idle = (await sharp.getNextFrame()).image;
-    sharp.dispose();
-    // the first picture of the reload is the weapon at rest, so it ends where it began
-    final codec = await codecOf('assets/weapons/scar_reload.webp');
-    if (!mounted) {
-      idle.dispose();
-      return codec.dispose();
+  Future<void> loadShooting() async {
+    final rest = (await decode('assets/weapons/${rifle ? 'scar' : 'pistol'}_idle.png')).first;
+    if (!mounted) return rest.dispose();
+    setState(() => still = frame = rest);
+    if (rifle) {
+      fireFrames = await decode('assets/weapons/scar_fire.webp');
+      autoFrames = await decode('assets/weapons/scar_auto.webp');
+      adsIn = await decode('assets/weapons/ads_in.webp');
+      adsFire = await decode('assets/weapons/ads_fire.webp');
+      await preload(sound, AssetSource('weapons/scar_reload.wav'));
+    } else {
+      shotFrames = await decode('assets/weapons/pistol_shot.webp');
+      adsIn = await decode('assets/weapons/pistol_ads_in.webp');
+      adsFire = await decode('assets/weapons/pistol_ads_fire.webp');
+      // pistol_ios.bin holds the reload sound, then the shot sound, each after 4 bytes
+      // giving its size
+      final data = await rootBundle.load('assets/models/pistol_ios.bin');
+      final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      var at = 0;
+      Uint8List part() {
+        final size = data.getUint32(at, Endian.little);
+        at += 4 + size;
+        return Uint8List.sublistView(bytes, at - size, at);
+      }
+
+      final reloadSound = await save('pistol_reload.m4a', part());
+      shotSound = await save('pistol_shot.m4a', part());
+      await prepareShots();
+      if (reloadSound != null) await preload(sound, DeviceFileSource(reloadSound));
     }
-    still = idle;
-    weaponFrames = codec;
-    show((await codec.getNextFrame()).image);
+  }
+
+  // a sound loaded before its first use starts without a wait
+  Future<void> preload(AudioPlayer player, Source source) async {
+    try {
+      await player.setReleaseMode(ReleaseMode.stop);
+      await player.setSource(source);
+    } catch (e) {
+      debugPrint('sound: $e');
+    }
+  }
+
+  // all the pictures of one file
+  Future<List<ui.Image>> decode(String asset) async {
+    final data = await rootBundle.load(asset);
+    final codec = await ui.instantiateImageCodec(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+    final part = _kept[asset.split('/').last.split('.').first];
+    final pictures = <ui.Image>[];
+    for (var i = 0; i < codec.frameCount; i++) {
+      final picture = (await codec.getNextFrame()).image;
+      if (part != null) cuts[picture] = part;
+      pictures.add(picture);
+    }
+    codec.dispose();
+    return pictures;
+  }
+
+  void free() {
+    for (final picture in [
+      ...fireFrames, ...autoFrames, ...adsIn, ...adsFire, ...weaponFrames, ...shotFrames
+    ]) {
+      picture.dispose();
+    }
+    fireFrames = autoFrames = adsIn = adsFire = weaponFrames = shotFrames = [];
+    cuts.clear();
   }
 
   Future<String?> save(String name, Uint8List audio) async {
@@ -192,61 +245,50 @@ class _WeaponLayerState extends State<WeaponLayer>
     }
   }
 
-  void show(ui.Image picture) {
-    if (!mounted) return picture.dispose();
-    final old = frame;
-    setState(() => frame = picture);
-    old?.dispose();
+  void show(ui.Image? picture) {
+    if (mounted) setState(() => frame = picture);
   }
 
-  Future<ui.Codec> codecOf(String asset) async {
-    final data = await rootBundle.load(asset);
-    return ui.instantiateImageCodec(
-        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
-  }
-
-  // plays all the pictures of a video once; each one is given with how far the video is, 0 to 1
-  Future<void> run(ui.Codec codec, void Function(ui.Image, double) put) async {
+  // plays the pictures once, 24 a second; a slow phone skips some instead of dragging
+  Future<void> run(List<ui.Image> pictures, void Function(ui.Image) put,
+      [Duration step = const Duration(microseconds: 41667)]) async {
     final clock = Stopwatch()..start();
-    final count = codec.frameCount;
-    for (var i = 1; i <= count; i++) {
-      final picture = (await codec.getNextFrame()).image;
-      if (!mounted) return picture.dispose();
-      put(picture, i / count);
-      final wait = Duration(microseconds: 41667 * i) - clock.elapsed;
+    var last = -1;
+    while (mounted) {
+      final i = clock.elapsedMicroseconds ~/ step.inMicroseconds;
+      if (i >= pictures.length) return;
+      if (i != last) put(pictures[last = i]);
+      final wait = step * (i + 1) - clock.elapsed;
       if (wait > Duration.zero) await Future.delayed(wait);
-      if (!mounted) return;
     }
   }
 
-  // raises the sight to the eye, or lowers it, as in the video
+  // raises the sight to the eye, or lowers it: the same pictures backwards
   Future<void> aim(bool on) async {
     if (on == aimed) return;
-    final codec = on ? adsIn : adsOut;
-    if (codec == null) return;
+    final pictures = on ? adsIn : adsIn.reversed.toList();
+    if (pictures.isEmpty) return;
     if (on) scoped.value = true;
-    await run(codec, (picture, _) {
-      final old = aimFrame;
-      setState(() => aimFrame = picture);
-      old?.dispose();
-    });
+    await run(pictures, (picture) => setState(() => aimFrame = picture));
     if (!mounted) return;
     aimed = on;
-    if (!on) dropAim();
+    if (on) {
+      setState(() => aimFrame = adsIn.last);
+    } else {
+      dropAim();
+    }
   }
 
   void dropAim() {
     scoped.value = false;
-    final old = aimFrame;
     setState(() {
       aimFrame = null;
       aimed = false;
     });
-    old?.dispose();
   }
 
   Future<void> toggleAim() async {
-    if (busy || frame == null) return;
+    if (busy || !ready) return;
     busy = true;
     await aim(!aimed);
     busy = false;
@@ -256,35 +298,13 @@ class _WeaponLayerState extends State<WeaponLayer>
   // shot; while the button stays down the pictures are those of automatic fire
   Future<void> shot(bool first) async {
     final player = hipShots[nextShot++ % hipShots.length];
-    final codec = aimed ? adsFire : (first ? fireFrames : autoFrames);
+    final pictures = aimed ? adsFire : (first ? fireFrames : autoFrames);
     player.stop().then((_) => player.resume()).catchError((Object e) => debugPrint('sound: $e'));
-    if (codec == null) return Future.delayed(const Duration(milliseconds: 167));
-    await run(codec, (picture, _) {
-      final old = fireFrame;
-      setState(() => fireFrame = picture);
-      old?.dispose();
-    });
+    await run(pictures, (picture) => setState(() => fireFrame = picture));
   }
 
   // back to the resting picture
-  void rest() {
-    final old = fireFrame;
-    setState(() => fireFrame = null);
-    old?.dispose();
-  }
-
-  // plays all the pictures once; the last one is the aiming pose
-  Future<void> animate(ui.Codec? codec, Duration step) async {
-    if (codec == null) return;
-    final clock = Stopwatch()..start();
-    for (var i = 1; i <= codec.frameCount; i++) {
-      final picture = (await codec.getNextFrame()).image;
-      final wait = step * i - clock.elapsed;
-      if (wait > Duration.zero) await Future.delayed(wait);
-      if (!mounted) return picture.dispose();
-      show(picture);
-    }
-  }
+  void rest() => setState(() => fireFrame = null);
 
   Future<void> play(AudioPlayer player, String? path) async {
     if (path == null) return;
@@ -297,7 +317,7 @@ class _WeaponLayerState extends State<WeaponLayer>
   }
 
   Future<void> fire() async {
-    if (busy || frame == null) return;
+    if (busy || !ready) return;
     // an empty weapon only clicks, until the ammo gauge is touched
     if (ammo == 0) {
       HapticFeedback.selectionClick();
@@ -312,7 +332,7 @@ class _WeaponLayerState extends State<WeaponLayer>
       HapticFeedback.mediumImpact();
       fired++;
       // behind the sights the kick and the flash are in the video
-      final sighted = !auto && aimed && adsFire != null;
+      final sighted = !auto && aimed;
       if (sighted) bang();
       if (!auto && !sighted) {
         bang();
@@ -331,11 +351,7 @@ class _WeaponLayerState extends State<WeaponLayer>
         continue;
       }
       if (sighted) {
-        await run(adsFire!, (picture, _) {
-          final old = fireFrame;
-          setState(() => fireFrame = picture);
-          old?.dispose();
-        });
+        await run(adsFire, (picture) => setState(() => fireFrame = picture));
         if (!mounted) return;
         rest();
         break;
@@ -348,8 +364,9 @@ class _WeaponLayerState extends State<WeaponLayer>
       await Future.delayed(const Duration(milliseconds: 16));
       if (!mounted) return;
       // the kick is squeezed so it fits between two shots
-      await animate(shotFrames,
-          Duration(milliseconds: 130 ~/ (shotFrames?.frameCount ?? 1)));
+      await run(shotFrames, show,
+          Duration(microseconds: 130000 ~/ math.max(1, shotFrames.length)));
+      show(still);
       // counted from the first shot, so the shots stay in step with the sound
       final left = fastShot * fired - clock.elapsed;
       if (left > Duration.zero) await Future.delayed(left);
@@ -370,21 +387,17 @@ class _WeaponLayerState extends State<WeaponLayer>
   }
 
   Future<void> reload() async {
-    if (busy || ammo == magazine) return;
+    if (busy || !reloadReady || ammo == magazine) return;
     busy = true;
     // the weapon comes down from the eye before it is reloaded
     await aim(false);
     if (!mounted) return;
     setState(() => reloading = true);
     pulse();
-    if (rifle) {
-      sound
-          .play(AssetSource('weapons/scar_reload.wav'))
-          .catchError((Object e) => debugPrint('sound: $e'));
-    } else {
-      play(sound, reloadSound);
-    }
-    await animate(weaponFrames, reloadStep);
+    // loaded already, so it starts together with the first picture
+    sound.stop().then((_) => sound.resume()).catchError((Object e) => debugPrint('sound: $e'));
+    await run(weaponFrames, show, reloadStep);
+    show(still);
     if (!mounted) return;
     busy = false;
     setState(() {
@@ -400,16 +413,8 @@ class _WeaponLayerState extends State<WeaponLayer>
     shake.dispose();
     glow.dispose();
     clickPlayer.dispose();
-    weaponFrames?.dispose();
-    shotFrames?.dispose();
-    fireFrames?.dispose();
-    autoFrames?.dispose();
+    free();
     still?.dispose();
-    fireFrame?.dispose();
-    adsIn?.dispose();
-    adsOut?.dispose();
-    adsFire?.dispose();
-    aimFrame?.dispose();
     sound.dispose();
     for (final player in hipShots) {
       player.dispose();
@@ -417,7 +422,6 @@ class _WeaponLayerState extends State<WeaponLayer>
     for (final player in shotPlayers) {
       player.dispose();
     }
-    frame?.dispose();
     super.dispose();
   }
 
@@ -520,15 +524,21 @@ class _WeaponLayerState extends State<WeaponLayer>
           Offset(muzzle.dx - videoW, muzzle.dy) * (screen.height * rifleScale / videoH)
       : const Offset((893 - 785) / 941, (515 + drop - 477) / 941) * screen.height;
 
+  // the place of a cut picture, when the whole picture would fill this one
+  Rect place(Rect whole, ui.Image? picture) {
+    final part = cuts[picture] ?? const Rect.fromLTWH(0, 0, 1, 1);
+    return Rect.fromLTWH(whole.left + part.left * whole.width, whole.top + part.top * whole.height,
+        part.width * whole.width, part.height * whole.height);
+  }
+
   Widget scar(Size screen) {
     // behind the sight the pictures are placed around the middle of the screen
     if (aimFrame != null) {
       final u = screen.height / 720;
-      return Positioned(
-          left: screen.width / 2 + (70 - 640) * u,
-          top: 37 * u,
-          width: 1041 * u,
-          height: 683 * u,
+      return Positioned.fromRect(
+          rect: place(
+              Rect.fromLTWH(screen.width / 2 + (70 - 640) * u, 37 * u, 1041 * u, 683 * u),
+              fireFrame ?? aimFrame),
           child: IgnorePointer(
               child: RawImage(
                   image: fireFrame ?? aimFrame,
@@ -536,12 +546,15 @@ class _WeaponLayerState extends State<WeaponLayer>
                   filterQuality: FilterQuality.low)));
     }
     final u = screen.height * rifleScale / videoH;
-    final image = fireFrame ?? (reloading ? frame : still ?? frame);
-    return Positioned(
-        left: screen.width / 2 + rifleRight * screen.height - (videoW - cutLeft) * u,
-        top: screen.height * (1 + rifleDrop) - videoH * u,
-        width: (videoW - cutLeft + 26) * u,
-        height: videoH * u,
+    final image = fireFrame ?? frame;
+    return Positioned.fromRect(
+        rect: place(
+            Rect.fromLTWH(
+                screen.width / 2 + rifleRight * screen.height - (videoW - cutLeft) * u,
+                screen.height * (1 + rifleDrop) - videoH * u,
+                (videoW - cutLeft + 26) * u,
+                videoH * u),
+            image),
         child: IgnorePointer(
             child: image == null
                 ? const SizedBox.shrink()
@@ -552,11 +565,10 @@ class _WeaponLayerState extends State<WeaponLayer>
   // hands is kept, and it sits at the same place
   Widget sights(Size screen) {
     final u = screen.height / 540;
-    return Positioned(
-        left: screen.width / 2 + (279 - 1180 / 2) * u,
-        top: 174 * u,
-        width: 599 * u,
-        height: 366 * u,
+    return Positioned.fromRect(
+        rect: place(
+            Rect.fromLTWH(screen.width / 2 + (279 - 1180 / 2) * u, 174 * u, 599 * u, 366 * u),
+            fireFrame ?? aimFrame),
         child: IgnorePointer(
             child: RawImage(
                 image: fireFrame ?? aimFrame,
@@ -569,24 +581,32 @@ class _WeaponLayerState extends State<WeaponLayer>
     final u = screen.height / 941;
     const scale = 625.5 / 688;
     // the shot pictures are taller, to leave room above for the kick
-    final extra = ((frame?.height ?? 688) - 688) * scale;
+    final part = cuts[frame] ?? const Rect.fromLTWH(0, 0, 1, 1);
+    final extra = frame == null
+        ? 0.0
+        : ((frame!.height / part.height) * 1324 / (frame!.width / part.width) - 688).round() *
+            scale;
     Widget picture = RawImage(image: frame, fit: BoxFit.fill);
     if (flash) {
       // warm light from the muzzle, only on the pixels of the pistol and gloves
       picture = ShaderMask(
           blendMode: BlendMode.srcATop,
           shaderCallback: (box) => ui.Gradient.radial(
-              Offset((893 - 247.3) * u, (520 - 315.5 + extra) * u),
+              Offset((893 - 247.3 - part.left * 1203.6) * u,
+                  (520 - 315.5 + extra - part.top * (625.5 + extra)) * u),
               300 * u,
               const [Color(0x55FFD58A), Color(0x28FF9A30), Color(0x00FF7A00)],
               const [0, .45, 1]),
           child: picture);
     }
-    return Positioned(
-        left: screen.width / 2 + (247.3 - 785) * u,
-        top: screen.height / 2 + (315.5 + drop - extra - 477) * u,
-        width: 1203.6 * u,
-        height: (625.5 + extra) * u,
+    return Positioned.fromRect(
+        rect: place(
+            Rect.fromLTWH(
+                screen.width / 2 + (247.3 - 785) * u,
+                screen.height / 2 + (315.5 + drop - extra - 477) * u,
+                1203.6 * u,
+                (625.5 + extra) * u),
+            frame),
         child: IgnorePointer(child: picture));
   }
 
@@ -667,6 +687,23 @@ class _WeaponLayerState extends State<WeaponLayer>
                         letterSpacing: .5,
                         decoration: TextDecoration.none,
                         shadows: [Shadow(color: Color(0xCC000000), blurRadius: 2, offset: Offset(0, 1))])))),
+      // shown for the moment the weapon needs to get ready
+      if (!ready)
+        Positioned.fill(
+            child: AbsorbPointer(
+                child: ColoredBox(
+                    color: const Color(0xF20B0F1A),
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      const CircularProgressIndicator(color: Color(0xFF27D9FF)),
+                      const SizedBox(height: 16),
+                      Text(tr('جارٍ تجهيز السلاح', 'Getting the weapon ready'),
+                          textDirection:
+                              tr('ar', 'en') == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              decoration: TextDecoration.none)),
+                    ])))),
     ]);
   }
 }
