@@ -1,4 +1,6 @@
 import 'dart:math';
+import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'progress.dart';
@@ -32,8 +34,42 @@ Future<void> signInGuest() async {
   } catch (_) {}
 }
 
-/// Google's page inside the game, not in the separate browser app
+// public identifiers, not secrets
+const _webClient = '32935430081-n6h1u7b8vkufkjbfi51o3kkr7utt6ntd.apps.googleusercontent.com';
+const _iosClient = '32935430081-tiapa0djdfl82r6ctq4pvgt5m27dh4jl.apps.googleusercontent.com';
+
+/// why the last Google sign-in failed, shown to the player
+String signInError = '';
+Future<void>? _googleReady;
+
+/// Google's own sign-in on the iPhone: the player never leaves the game
+Future<bool> _signInNative() async {
+  try {
+    final google = GoogleSignIn.instance;
+    await (_googleReady ??= google.initialize(clientId: _iosClient, serverClientId: _webClient));
+    final user = await google.authenticate();
+    final idToken = user.authentication.idToken;
+    if (idToken == null) throw 'Google returned no id token';
+    const scopes = ['email', 'profile'];
+    final access = await user.authorizationClient.authorizationForScopes(scopes) ??
+        await user.authorizationClient.authorizeScopes(scopes);
+    await _db.auth.signInWithIdToken(
+        provider: OAuthProvider.google, idToken: idToken, accessToken: access.accessToken);
+    return true;
+  } on GoogleSignInException catch (e) {
+    // closing Google's window is not an error
+    if (e.code == GoogleSignInExceptionCode.canceled) return true;
+    signInError = '${e.code.name} ${e.description ?? ''}';
+  } catch (e) {
+    signInError = '$e';
+  }
+  return false;
+}
+
+/// Android still uses Google's web page, until it has its own client
 Future<bool> signInGoogle() async {
+  signInError = '';
+  if (defaultTargetPlatform == TargetPlatform.iOS) return _signInNative();
   try {
     return await _db.auth.signInWithOAuth(OAuthProvider.google,
         redirectTo: 'phantomar://login',

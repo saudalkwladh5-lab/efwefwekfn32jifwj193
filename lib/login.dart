@@ -56,7 +56,7 @@ class _LoginState extends State<LoginGate> {
   }
 
   void failed() => ScaffoldMessenger.of(context)
-      .showSnackBar(const SnackBar(content: Text('تعذر تسجيل الدخول، حاول مرة أخرى')));
+      .showSnackBar(SnackBar(content: Text('تعذر تسجيل الدخول، حاول مرة أخرى\n$signInError')));
 
   Widget button(String text, Color color, Color ink, VoidCallback tap) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),

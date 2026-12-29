@@ -32,6 +32,12 @@
 				<string>phantomar</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.32935430081-tiapa0djdfl82r6ctq4pvgt5m27dh4jl</string>
+			</array>
+		</dict>
 	</array>
 	<key>FlutterDeepLinkingEnabled</key>
 	<false/>
