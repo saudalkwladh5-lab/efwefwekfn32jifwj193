@@ -50,6 +50,7 @@ class _RoomScreenState extends State<RoomScreen> {
           'name': profile.name.isEmpty ? 'PLAYER' : profile.name,
           'host': widget.host,
           'size': widget.size,
+          'weapon': profile.weapon,
           'at': DateTime.now().millisecondsSinceEpoch,
         });
         if (mounted) setState(() => joined = true);
@@ -111,45 +112,100 @@ class _RoomScreenState extends State<RoomScreen> {
     super.dispose();
   }
 
-  Widget line(String text, double size, [Color color = Colors.white]) => Text(text,
-      textAlign: TextAlign.center,
-      style: TextStyle(
-          color: color,
-          fontSize: size,
-          fontWeight: FontWeight.w900,
-          decoration: TextDecoration.none));
+  Widget line(String text, double size, [Color color = Colors.white]) => FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(text,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+              color: color,
+              fontSize: size,
+              fontWeight: FontWeight.w900,
+              decoration: TextDecoration.none,
+              shadows: const [Shadow(color: Colors.black, blurRadius: 8)])));
+
+  // a place on the 1672 x 941 picture
+  Widget at(double left, double top, double width, double height, Widget child) =>
+      Positioned(left: left, top: top, width: width, height: height, child: Center(child: child));
+
+  // the picture of the waiting room, with the code and the names written on it
+  List<Widget> room() => [
+        at(556, 40, 560, 84, line(tr('غرفة الانتظار', 'WAITING ROOM'), 50)),
+        at(486, 176, 700, 46, line(tr('رمز الغرفة', 'ROOM CODE'), 30, Colors.white70)),
+        at(
+            486,
+            222,
+            700,
+            104,
+            GestureDetector(
+                onTap: () => Clipboard.setData(ClipboardData(text: widget.code)),
+                child: line(widget.code, 82, const Color(0xFF27D9FF)))),
+        for (var i = 0; i < 3; i++) ...[
+          // the weapon each player chose, and the name: gold for who made the room
+          if (i < players.length)
+            at(
+                176 + i * 470,
+                388,
+                380,
+                206,
+                Image.asset('assets/weapons/w${players[i]['weapon'] == 1 ? 2 : 1}.png',
+                    fit: BoxFit.contain)),
+          at(
+              176 + i * 470,
+              612,
+              380,
+              76,
+              i < players.length
+                  ? line('${players[i]['name']}${players[i]['host'] == true ? '  ★' : ''}', 46,
+                      players[i]['host'] == true ? const Color(0xFFFFB62E) : Colors.white)
+                  : line(i < size ? tr('بانتظار لاعب', 'Waiting for a player') : '—', 32,
+                      Colors.white38)),
+        ],
+        if (!joined) at(786, 720, 100, 60, const CircularProgressIndicator())
+        else at(636, 722, 400, 54, line('${players.length} / $size', 38, Colors.white70)),
+        at(
+            536,
+            790,
+            600,
+            108,
+            widget.host
+                ? GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: players.length < 2
+                        ? null
+                        : () => channel?.sendBroadcastMessage(event: 'start', payload: {}),
+                    child: SizedBox.expand(
+                        child: Center(
+                            child: line(tr('ابدأ المباراة', 'Start match'), 48,
+                                players.length < 2 ? Colors.white38 : Colors.white))))
+                : line(tr('بانتظار صاحب الغرفة', 'Waiting for the host'), 40)),
+      ];
 
   @override
   Widget build(BuildContext context) => Scaffold(
       backgroundColor: const Color(0xFF070E26),
-      body: SafeArea(
-          child: Center(
-              child: SingleChildScrollView(
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-        if (problem != null)
-          line(problem!, 22, const Color(0xFFFF6060))
-        else ...[
-          line(tr('رمز الغرفة', 'ROOM CODE'), 15, Colors.white70),
-          GestureDetector(
-              onTap: () => Clipboard.setData(ClipboardData(text: widget.code)),
-              child: line(widget.code, 36, const Color(0xFF27D9FF))),
-          const SizedBox(height: 10),
-          if (!joined) const CircularProgressIndicator(),
-          for (final p in players)
-            line('${p['name']}${p['host'] == true ? '  ★' : ''}', 20),
-          const SizedBox(height: 10),
-          line('${players.length} / $size', 15, Colors.white70),
-          const SizedBox(height: 10),
-          if (widget.host)
-            FilledButton(
-                onPressed: players.length < 2
-                    ? null
-                    : () => channel?.sendBroadcastMessage(event: 'start', payload: {}),
-                child: Text(tr('ابدأ المباراة', 'Start match')))
-          else
-            line(tr('بانتظار صاحب الغرفة', 'Waiting for the host'), 15),
-        ],
-        TextButton(
-            onPressed: () => Navigator.pop(context), child: Text(tr('خروج', 'Exit'))),
-      ])))));
+      body: Center(
+          child: FittedBox(
+              child: SizedBox(
+                  width: 1672,
+                  height: 941,
+                  child: Stack(children: [
+                    Positioned.fill(child: Image.asset('assets/ui/room.jpg', fit: BoxFit.fill)),
+                    if (problem != null)
+                      at(236, 400, 1200, 260,
+                          ColoredBox(
+                              color: const Color(0xF2090C2A),
+                              child: Center(child: line(problem!, 54, const Color(0xFFFF6060)))))
+                    else
+                      ...room(),
+                    // the cross drawn in the picture
+                    at(
+                        1510,
+                        24,
+                        134,
+                        116,
+                        GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => Navigator.pop(context),
+                            child: const SizedBox.expand())),
+                  ])))));
 }

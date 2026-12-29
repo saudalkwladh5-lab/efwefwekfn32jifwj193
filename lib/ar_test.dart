@@ -160,8 +160,7 @@ class _ArTestState extends State<ArTest>
   Duration last = Duration.zero;
   double time = 0;
   bool busy = false;
-  String message = tr('وجّه الهاتف إلى الأرض ثم المسها على بعد مترين',
-      'Point the phone at the floor, then touch it two metres away');
+  String message = '';
   final drones = squad;
   // touched point and player direction, in anchor coordinates
   Vector3 player = Vector3(0, 0, 2);

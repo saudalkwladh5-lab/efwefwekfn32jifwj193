@@ -1,9 +1,8 @@
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'progress.dart';
 
-const weaponNames = ['PISTOL', 'SCAR', 'SMG', 'M4A1', 'AK-47'];
+const weaponNames = ['PISTOL', 'SCAR'];
 const dailyCap = 1000;
 
 // player name, chosen weapon and PA coins, saved on the phone
@@ -13,9 +12,8 @@ class Profile extends ChangeNotifier {
   int _weapon = 0, coins = 0, _today = 0;
   String _day = '';
 
-  // one new weapon with every rank
-  bool unlocked(int i) => progress.rank >= i;
-  int get weapon => unlocked(_weapon) ? _weapon : 0;
+  // 0 the pistol, 1 the SCAR; chosen in the armory before a match
+  int get weapon => _weapon == 1 ? 1 : 0;
 
   Future<void> load() async {
     final s = _s ??= await SharedPreferences.getInstance();
@@ -34,7 +32,6 @@ class Profile extends ChangeNotifier {
   }
 
   Future<void> pick(int i) async {
-    if (!unlocked(i)) return;
     _weapon = i;
     notifyListeners();
     await _s?.setInt('p_weapon', i);

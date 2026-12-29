@@ -688,8 +688,7 @@ class _Lobby extends StatelessWidget {
                 2600,
                 (t, gunImage) =>
                     Transform.translate(offset: Offset(0, h * .025 * sin(t * 2 * pi + number)), child: gunImage),
-                child: Transform.rotate(
-                    angle: -.45, child: Image.asset('assets/weapons/w${gun + 1}.png', fit: BoxFit.contain)))),
+                child: Image.asset('assets/weapons/w${gun % 2 + 1}.png', fit: BoxFit.contain))),
       ]));
 
   Widget _waiting(int skin, double w, double h) => SizedBox(
@@ -1092,20 +1091,12 @@ class Armory extends StatelessWidget {
                             child: _frame(
                                 edge: profile.weapon == i ? _gold : _cyan.withValues(alpha: .5),
                                 Column(children: [
-                                  Expanded(
-                                      child: Opacity(
-                                          opacity: profile.unlocked(i) ? 1 : .25,
-                                          child: Image.asset('assets/weapons/w${i + 1}.png'))),
+                                  Expanded(child: Image.asset('assets/weapons/w${i + 1}.png')),
                                   Padding(
                                       padding: const EdgeInsets.all(14),
                                       child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                                         Text(weaponNames[i], style: _s(34)),
-                                        if (!profile.unlocked(i))
-                                          Row(children: [
-                                            const Icon(Icons.lock, color: Colors.white70, size: 30),
-                                            Text(' LV ${i + 1}', style: _s(28, Colors.white70)),
-                                          ])
-                                        else if (profile.weapon == i)
+                                        if (profile.weapon == i)
                                           const Icon(Icons.check_circle, color: _gold, size: 40),
                                       ])),
                                 ])))),

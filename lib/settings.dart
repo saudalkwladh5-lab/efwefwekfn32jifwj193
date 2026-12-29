@@ -4,6 +4,7 @@ import 'dart:ui' show PathMetric;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'controls.dart';
 import 'languages.dart';
 
 class Settings extends ChangeNotifier {
@@ -363,7 +364,8 @@ class _SettingsScreenState extends State<_SettingsScreen> with TickerProviderSta
         ..._words(),
         for (final top in const [424.0, 532.0])
           _at(655, top, 76, 62, const Icon(Icons.arrow_drop_down, color: Colors.white, size: 70)),
-        _row(157, 168, 1357, 104, () => _say(settings.tr('إعدادات التحكم: قريباً', 'Controls: coming soon'))),
+        _row(157, 168, 1357, 104, () => Navigator.push(
+            context, MaterialPageRoute<void>(builder: (_) => const ControlsEditor()))),
         _row(157, 409, 596, 92, () => setState(() => _list = 'quality')),
         _row(157, 519, 596, 88, () {
           _picker.value = 1;

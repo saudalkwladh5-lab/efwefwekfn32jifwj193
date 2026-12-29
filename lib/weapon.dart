@@ -11,6 +11,8 @@ import 'package:material_ui/material_ui.dart';
 import 'settings.dart';
 import 'damage.dart';
 import 'crosshair.dart';
+import 'controls.dart';
+import 'profile.dart';
 
 // Each weapon (pistol or SCAR) is made of pictures (same on iOS and Android), with the buttons, ammo and flash
 // true while the pause menu is open
@@ -41,11 +43,11 @@ class _WeaponLayerState extends State<WeaponLayer>
   bool held = false, reloading = false;
   // what one hit takes away
   int get damage => rifle ? 10 : 25;
-  // the weapon in the hands, remembered from one match to the next
-  static bool rifle = false;
+  // the weapon in the hands: the one chosen in the armory
+  final bool rifle = profile.weapon == 1;
   // time of one picture of the reload; the SCAR follows its video, 24 pictures a second
   Duration get reloadStep => Duration(microseconds: rifle ? 41667 : 27000);
-  int ammo = rifle ? 30 : 12, otherAmmo = rifle ? 12 : 30;
+  late int ammo = magazine;
   bool busy = false, flash = false;
   Timer? flashOff;
   // the short shake after a shot
@@ -75,6 +77,7 @@ class _WeaponLayerState extends State<WeaponLayer>
   void initState() {
     super.initState();
     menuOpen.value = false;
+    controls.load();
     // let the sounds play over each other
     AudioPlayer.global.setAudioContext(mix);
     sound.setAudioContext(mix);
@@ -271,39 +274,6 @@ class _WeaponLayerState extends State<WeaponLayer>
     old?.dispose();
   }
 
-  Future<void> switchWeapon() async {
-    if (busy || weaponFrames == null) return;
-    busy = true;
-    dropAim();
-    adsIn?.dispose();
-    adsOut?.dispose();
-    adsFire?.dispose();
-    adsIn = null;
-    adsOut = null;
-    adsFire = null;
-    fireFrames?.dispose();
-    fireFrames = null;
-    weaponFrames?.dispose();
-    shotFrames?.dispose();
-    weaponFrames = null;
-    shotFrames = null;
-    final old = frame;
-    setState(() {
-      frame = null;
-      rifle = !rifle;
-      final kept = ammo;
-      ammo = otherAmmo;
-      otherAmmo = kept;
-    });
-    old?.dispose();
-    pulse();
-    try {
-      await load();
-    } finally {
-      busy = false;
-    }
-  }
-
   // plays all the pictures once; the last one is the aiming pose
   Future<void> animate(ui.Codec? codec, Duration step) async {
     if (codec == null) return;
@@ -498,6 +468,20 @@ class _WeaponLayerState extends State<WeaponLayer>
                 }),
           ])));
 
+  Widget placed(Size screen, String name, Widget button) {
+    final home = controlHomes[name]!;
+    return ListenableBuilder(
+        listenable: controls,
+        child: button,
+        builder: (_, child) {
+          final set = controls.of(name);
+          return Positioned(
+              right: home.dx - set.dx * screen.width,
+              top: home.dy + set.dy * screen.height,
+              child: Transform.scale(scale: set.scale, child: child));
+        });
+  }
+
   // moved this far down (in the design picture) so no gap shows under the hands
   static const drop = 30.0;
 
@@ -611,54 +595,12 @@ class _WeaponLayerState extends State<WeaponLayer>
                             1
                           ]))))))),
           ])),
-      // change the weapon, top right
-      Positioned(
-          right: 16,
-          top: 40,
-          child: SafeArea(
-              child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: switchWeapon,
-                  child: Container(
-                      height: 40,
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(20),
-                          color: const Color(0x66000000),
-                          border: Border.all(color: Colors.white70, width: 1.5)),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        const Icon(Icons.swap_horiz, color: Colors.white, size: 20),
-                        const SizedBox(width: 6),
-                        Text(rifle ? tr('مسدس', 'Pistol') : 'SCAR',
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
-                                decoration: TextDecoration.none)),
-                      ]))))),
-      // under the weapon button; the fire button sits at its lower corner
-      Positioned(
-          right: 18,
-          top: 88,
-          child: _Jiggle(ammo > 0 && ammo < 7 && !reloading, child: ammoGauge())),
+      // the buttons, each where and as big as the player set it (controls.dart)
+      placed(screen, 'ammo',
+          _Jiggle(ammo > 0 && ammo < 7 && !reloading, child: ammoGauge())),
       // aim through the sight, SCAR only
-      if (rifle)
-        Positioned(
-            right: 158,
-            top: 262,
-            child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: toggleAim,
-                child: Container(
-                    width: 56,
-                    height: 56,
-                    decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: aimed ? const Color(0x66FFFFFF) : const Color(0x0FFFFFFF),
-                        border: Border.all(color: Colors.white, width: 1.5)),
-                    child: const Icon(Icons.center_focus_strong,
-                        color: Colors.white, size: 30)))),
-      Positioned(right: 56, top: 232, child: fireButton()),
+      if (rifle) placed(screen, 'aim', aimButton(toggleAim, aimed)),
+      placed(screen, 'fire', fireButton()),
       if (ammo == 0 && !reloading && frame != null)
         Positioned(
             top: screen.height / 2 + 24,
@@ -678,6 +620,45 @@ class _WeaponLayerState extends State<WeaponLayer>
     ]);
   }
 }
+
+Widget aimButton(VoidCallback onTap, bool aimed) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTap: onTap,
+    child: Container(
+        width: 56,
+        height: 56,
+        decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: aimed ? const Color(0x66FFFFFF) : const Color(0x0FFFFFFF),
+            border: Border.all(color: Colors.white, width: 1.5)),
+        child: const Icon(Icons.center_focus_strong, color: Colors.white, size: 30)));
+
+// pictures of the fire button and the bullets gauge, for the screen that moves the buttons
+Widget firePreview() => Container(
+    width: 88,
+    height: 88,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: const Color(0x0FFFFFFF),
+        border: Border.all(color: Colors.white, width: 1.5)),
+    child: const CustomPaint(size: Size(46, 46), painter: _Bullet()));
+
+Widget ammoPreview() => const Padding(
+    padding: EdgeInsets.symmetric(horizontal: 12),
+    child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Text('30/30',
+          textDirection: TextDirection.ltr,
+          style: TextStyle(
+              color: Colors.white,
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+              decoration: TextDecoration.none)),
+      SizedBox(height: 3),
+      Padding(
+          padding: EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+          child: CustomPaint(size: Size(16, 119), painter: _Rounds(30, 30))),
+    ]));
 
 // a gentle trembling while the magazine is nearly empty
 class _Jiggle extends StatefulWidget {
