@@ -39,7 +39,9 @@ class _WeaponLayerState extends State<WeaponLayer>
   // 0 is the weapon at the hip, 1 is the eye behind the sight
   double aimT = 0;
   // the SCAR's shot: one sound at the hip, another behind the sight
-  final hipShot = AudioPlayer(), adsShot = AudioPlayer();
+  final hipShots = List.generate(4, (_) => AudioPlayer()),
+      adsShots = List.generate(4, (_) => AudioPlayer());
+  int nextShot = 0;
   bool held = false, reloading = false;
   // what one hit takes away
   int get damage => rifle ? 10 : 25;
@@ -82,7 +84,7 @@ class _WeaponLayerState extends State<WeaponLayer>
     AudioPlayer.global.setAudioContext(mix);
     sound.setAudioContext(mix);
     clickPlayer.setAudioContext(mix);
-    prepareScarShots();
+    if (rifle) prepareScarShots();
     load();
     save('empty_click.wav', _click()).then((path) => clickSound = path);
   }
@@ -128,6 +130,12 @@ class _WeaponLayerState extends State<WeaponLayer>
       adsOut = await codecOf('assets/weapons/ads_out.webp');
       adsFire = await codecOf('assets/weapons/ads_fire.webp');
     }
+    if (!rifle) {
+      // the pistol's aiming, from its video
+      adsIn = await codecOf('assets/weapons/pistol_ads_in.webp');
+      adsOut = await codecOf('assets/weapons/pistol_ads_out.webp');
+      adsFire = await codecOf('assets/weapons/pistol_ads_fire.webp');
+    }
     reloadSound = await save('${name}_reload.m4a', reloadAudio);
     shotSound = await save('${name}_shot.m4a', shotAudio);
     await prepareShots();
@@ -170,10 +178,12 @@ class _WeaponLayerState extends State<WeaponLayer>
 
   Future<void> prepareScarShots() async {
     try {
-      for (final (player, file) in [(hipShot, 'hip_shot'), (adsShot, 'ads_shot')]) {
-        await player.setAudioContext(mix);
-        await player.setReleaseMode(ReleaseMode.stop);
-        await player.setSource(AssetSource('weapons/$file.wav'));
+      for (final (players, file) in [(hipShots, 'hip_shot'), (adsShots, 'ads_shot')]) {
+        for (final player in players) {
+          await player.setAudioContext(mix);
+          await player.setReleaseMode(ReleaseMode.stop);
+          await player.setSource(AssetSource('weapons/$file.wav'));
+        }
       }
     } catch (e) {
       debugPrint('sound: $e');
@@ -248,7 +258,7 @@ class _WeaponLayerState extends State<WeaponLayer>
   }
 
   Future<void> toggleAim() async {
-    if (busy || !rifle || frame == null) return;
+    if (busy || frame == null) return;
     busy = true;
     await aim(!aimed);
     busy = false;
@@ -256,10 +266,11 @@ class _WeaponLayerState extends State<WeaponLayer>
 
   // one shot of the SCAR: its sound and all the pictures of its video
   Future<void> shot() async {
-    final player = aimed ? adsShot : hipShot;
+    final players = aimed ? adsShots : hipShots;
+    final player = players[nextShot++ % players.length];
     final codec = aimed ? adsFire : fireFrames;
     player.stop().then((_) => player.resume()).catchError((Object e) => debugPrint('sound: $e'));
-    if (codec == null) return Future.delayed(const Duration(milliseconds: 960));
+    if (codec == null) return Future.delayed(const Duration(milliseconds: 167));
     await run(codec, (picture, _) {
       final old = fireFrame;
       setState(() => fireFrame = picture);
@@ -312,7 +323,10 @@ class _WeaponLayerState extends State<WeaponLayer>
     do {
       HapticFeedback.mediumImpact();
       fired++;
-      if (!auto) {
+      // behind the sights the kick and the flash are in the video
+      final sighted = !auto && aimed && adsFire != null;
+      if (sighted) bang();
+      if (!auto && !sighted) {
         bang();
         shake.duration = const Duration(milliseconds: 220);
         shake.forward(from: 0);
@@ -320,13 +334,23 @@ class _WeaponLayerState extends State<WeaponLayer>
       shots.fire(damage);
       setState(() {
         ammo--;
-        flash = !auto;
+        flash = !auto && !sighted;
       });
       if (auto) {
         // the kick and the flash are in the video, so the next shot comes when it ends
         await shot();
         if (!mounted) return;
         continue;
+      }
+      if (sighted) {
+        await run(adsFire!, (picture, _) {
+          final old = fireFrame;
+          setState(() => fireFrame = picture);
+          old?.dispose();
+        });
+        if (!mounted) return;
+        rest();
+        break;
       }
       flashOff?.cancel();
       flashOff = Timer(const Duration(milliseconds: 50), () {
@@ -391,8 +415,9 @@ class _WeaponLayerState extends State<WeaponLayer>
     adsFire?.dispose();
     aimFrame?.dispose();
     sound.dispose();
-    hipShot.dispose();
-    adsShot.dispose();
+    for (final player in [...hipShots, ...adsShots]) {
+      player.dispose();
+    }
     for (final player in shotPlayers) {
       player.dispose();
     }
@@ -518,6 +543,22 @@ class _WeaponLayerState extends State<WeaponLayer>
         rect: Rect.lerp(hip, sight, aimT)!, child: IgnorePointer(child: picture));
   }
 
+  // the pistol's aiming video is the whole 1888 x 864 screen; only the part with the
+  // hands is kept, and it sits at the same place
+  Widget sights(Size screen) {
+    final u = screen.height / 540;
+    return Positioned(
+        left: screen.width / 2 + (279 - 1180 / 2) * u,
+        top: 174 * u,
+        width: 599 * u,
+        height: 366 * u,
+        child: IgnorePointer(
+            child: RawImage(
+                image: fireFrame ?? aimFrame,
+                fit: BoxFit.fill,
+                filterQuality: FilterQuality.low)));
+  }
+
   // placed as in the 1672 x 941 design picture, whose aiming mark (785, 477) is the middle of the screen
   Widget photo(Size screen) {
     final u = screen.height / 941;
@@ -573,7 +614,11 @@ class _WeaponLayerState extends State<WeaponLayer>
       shaken(
           screen,
           Stack(fit: StackFit.expand, children: [
-            rifle ? scar(screen) : photo(screen),
+            rifle
+                ? scar(screen)
+                : (aimFrame ?? fireFrame) != null
+                    ? sights(screen)
+                    : photo(screen),
             if (flash)
               IgnorePointer(
                   child: Transform.translate(
@@ -598,8 +643,8 @@ class _WeaponLayerState extends State<WeaponLayer>
       // the buttons, each where and as big as the player set it (controls.dart)
       placed(screen, 'ammo',
           _Jiggle(ammo > 0 && ammo < 7 && !reloading, child: ammoGauge())),
-      // aim through the sight, SCAR only
-      if (rifle) placed(screen, 'aim', aimButton(toggleAim, aimed)),
+      // aim through the sights
+      placed(screen, 'aim', aimButton(toggleAim, aimed)),
       placed(screen, 'fire', fireButton()),
       if (ammo == 0 && !reloading && frame != null)
         Positioned(
