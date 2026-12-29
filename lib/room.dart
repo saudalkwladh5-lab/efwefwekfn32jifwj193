@@ -150,8 +150,9 @@ class _RoomScreenState extends State<RoomScreen> with SingleTickerProviderStateM
   Future<void> play() async {
     // still looking at the last results: tell the others not to wait for this phone
     if (playing) {
-      Future.delayed(const Duration(seconds: 2),
-          () => channel?.sendBroadcastMessage(event: 'out', payload: {'from': id}));
+      Future.delayed(const Duration(seconds: 2), () {
+        channel?.sendBroadcastMessage(event: 'out', payload: {'from': id});
+      });
     }
     if (!mounted || playing || problem != null) return;
     playing = true;
