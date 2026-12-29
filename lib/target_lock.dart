@@ -7,7 +7,11 @@ typedef Body = Map<String, Point<double>>;
 
 const scanTime = 1200, freshTime = 400;
 // a person is a saved player from this likeness; a new scan this close to another is refused
-const sameLook = .72, sameLegs = .55, tooClose = .6;
+const sameLook = .66, keepLook = .55, sameLegs = .45, tooClose = .6;
+// the recognition model: below this it is another person, above this surely the same one
+const otherPerson = .65, samePerson = .85;
+// a scan survives a slip of the aim or a lost picture this long; a locked player too
+const slip = 500, hold = 800;
 
 Point<double> _mid(Point<double> a, Point<double> b) => Point((a.x + b.x) / 2, (a.y + b.y) / 2);
 
@@ -15,9 +19,13 @@ Point<double> _mid(Point<double> a, Point<double> b) => Point((a.x + b.x) / 2, (
 bool onBody(Body body, Point<double> aim) {
   final ls = body['leftShoulder'], rs = body['rightShoulder'];
   if (ls == null || rs == null) return false;
-  final width = max(ls.distanceTo(rs), 30.0);
+  final chest = _mid(ls, rs);
+  final lh = body['leftHip'], rh = body['rightHip'];
+  // seen from the side the shoulders look narrow, so the height of the trunk counts too
+  final trunk = lh != null && rh != null ? chest.distanceTo(_mid(lh, rh)) : 0.0;
+  final width = max(max(ls.distanceTo(rs), trunk * .6), 30.0);
   final head = body['nose'];
-  if (head != null && aim.distanceTo(head) < width * .4) return true;
+  if (head != null && aim.distanceTo(head) < width * .45) return true;
   bool near(Point<double>? a, Point<double>? b, double r) {
     if (a == null || b == null) return false;
     final dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
@@ -25,17 +33,36 @@ bool onBody(Body body, Point<double> aim) {
     return aim.distanceTo(Point(a.x + dx * t, a.y + dy * t)) < r;
   }
 
-  final lh = body['leftHip'], rh = body['rightHip'], chest = _mid(ls, rs);
   // chest and stomach
   final down = lh != null && rh != null ? _mid(lh, rh) : Point(chest.x, chest.y + width);
-  if (near(chest, down, width * .55)) return true;
+  if (near(chest, down, width * .62)) return true;
   const limbs = [
     ('leftShoulder', 'leftElbow'), ('leftElbow', 'leftWrist'),
     ('rightShoulder', 'rightElbow'), ('rightElbow', 'rightWrist'),
     ('leftHip', 'leftKnee'), ('leftKnee', 'leftAnkle'),
     ('rightHip', 'rightKnee'), ('rightKnee', 'rightAnkle'),
   ];
-  return limbs.any((l) => near(body[l.$1], body[l.$2], width * .18));
+  return limbs.any((l) => near(body[l.$1], body[l.$2], width * .22));
+}
+
+/// standing, with the whole body inside the screen. From behind the face is hidden,
+/// so the head is asked for only from the front.
+bool wholeBody(Body body, Point<double> screen, {bool head = true}) {
+  bool inside(Point<double>? p) =>
+      p != null && p.x >= 0 && p.y >= 0 && p.x <= screen.x && p.y <= screen.y;
+  const needed = [
+    'leftShoulder', 'rightShoulder', 'leftHip', 'rightHip',
+    'leftKnee', 'rightKnee', 'leftAnkle', 'rightAnkle',
+  ];
+  if (!needed.every((n) => inside(body[n]))) return false;
+  const face = ['nose', 'leftEye', 'rightEye', 'leftEar', 'rightEar'];
+  if (head && !face.any((n) => inside(body[n]))) return false;
+  double level(String part) => (body['left$part']!.y + body['right$part']!.y) / 2;
+  final trunk = level('Hip') - level('Shoulder');
+  // sitting or bending: the legs look short under the trunk
+  return trunk > 0 &&
+      level('Knee') - level('Hip') > trunk * .55 &&
+      level('Ankle') - level('Knee') > trunk * .55;
 }
 
 // How someone's clothes look: the share of black, grey, white and ten hues.
@@ -75,19 +102,38 @@ class Outfit {
   Outfit(this.top, [this.legs]);
   final Look top;
   final Look? legs;
+  List<double>? person; // from the recognition model, only when the whole body is seen
+  Outfit? back; // the same player seen from behind
 
-  /// is this the saved [other]? Hidden legs are not judged.
-  double match(Outfit other) {
+  Iterable<Outfit> get sides => [this, if (back != null) back!];
+
+  double _colour(Outfit other) {
     final a = legs, b = other.legs;
     if (a != null && b != null && alike(a, b) < sameLegs) return 0;
     return alike(top, other.top);
   }
 
-  /// too similar to tell two players apart
-  bool confusable(Outfit other) {
-    final a = legs, b = other.legs;
-    return alike(top, other.top) >= tooClose && (a == null || b == null || alike(a, b) >= tooClose);
+  double _one(Outfit other) {
+    final colour = _colour(other);
+    final mine = person, theirs = other.person;
+    if (mine == null || theirs == null) return colour;
+    var same = 0.0;
+    for (var i = 0; i < mine.length; i++) {
+      same += mine[i] * theirs[i];
+    }
+    if (same < otherPerson) return 0;
+    return same >= samePerson && colour >= keepLook ? max(colour, sameLook) : colour;
   }
+
+  /// is this the saved [other], seen from the front or from behind? Hidden legs are not judged.
+  double match(Outfit other) => other.sides.map(_one).reduce(max);
+
+  /// too similar to tell two players apart
+  bool confusable(Outfit other) => sides.any((mine) => other.sides.any((theirs) {
+        final a = mine.legs, b = theirs.legs;
+        return alike(mine.top, theirs.top) >= tooClose &&
+            (a == null || b == null || alike(a, b) >= tooClose);
+      }));
 }
 
 /// The scanned players of one match. Nothing here is forgotten until the match ends,
@@ -98,10 +144,13 @@ class Targets {
   Outfit? waiting; // scanned, but the shooter has not said who it is yet
   Body body = const {};
   String? current; // the saved player in the camera now
+  String? backFor; // the player whose back is being scanned
   Outfit? seen; // the clothes in the camera now
   bool clash = false; // set when two players could not be told apart
-  final _tops = <Look>[], _legs = <Look>[];
-  int _seen = 0, _last = 0;
+  bool partial = false; // aiming at someone who cannot be scanned: not standing or not all seen
+  final _tops = <Look>[], _legs = <Look>[], _persons = <List<double>>[];
+  int _seen = 0, _last = 0, _good = 0, _known = 0;
+  String? _lastId;
 
   bool visible(int now) => body.isNotEmpty && now - _seen <= freshTime;
 
@@ -109,45 +158,99 @@ class Targets {
     scan = 0;
     _tops.clear();
     _legs.clear();
+    _persons.clear();
   }
 
   static Look _average(List<Look> looks) =>
       [for (var i = 0; i < lookSize; i++) looks.fold(0.0, (a, l) => a + l[i]) / looks.length];
 
+  static List<double>? _direction(List<List<double>> all) {
+    if (all.isEmpty) return null;
+    final sum = [for (var i = 0; i < all.first.length; i++) all.fold(0.0, (a, p) => a + p[i])];
+    final length = sqrt(sum.fold(0.0, (a, v) => a + v * v));
+    return length == 0 ? null : [for (final v in sum) v / length];
+  }
+
+  void scanBack(String? id) {
+    backFor = id;
+    current = null;
+    _restart();
+  }
+
+  String? _recognise(Outfit look, int now) {
+    // the player of a moment ago is kept more easily than a new one is found
+    final last = _lastId;
+    if (last != null && saved.containsKey(last) && now - _known <= hold) {
+      final colour = Outfit(look.top, look.legs);
+      if (look.person == null && colour.match(saved[last]!) >= keepLook) return last;
+    }
+    String? id;
+    var best = sameLook;
+    saved.forEach((other, known) {
+      final score = look.match(known);
+      if (score >= best) {
+        best = score;
+        id = other;
+      }
+    });
+    return id;
+  }
+
   /// one camera picture. Returns the id when a scan has just finished.
-  String? update(Body found, Outfit? look, Point<double> aim, Iterable<String> players, int now) {
+  /// [whole] is false when the person is not standing with the whole body in view.
+  String? update(Body found, Outfit? look, Point<double> aim, Iterable<String> players, int now,
+      {bool whole = true}) {
     final step = min(now - _last, 300);
     _last = now;
     body = found;
     seen = look;
     current = null;
+    partial = false;
     if (found.isNotEmpty) _seen = now;
-    if (look != null) {
-      var best = sameLook;
-      saved.forEach((id, known) {
-        final score = look.match(known);
-        if (score >= best) {
-          best = score;
-          current = id;
-        }
-      });
+    if (backFor == null && look != null) {
+      current = _recognise(look, now);
+      if (current != null) {
+        _lastId = current;
+        _known = now;
+      }
     }
     final left = players.where((id) => !saved.containsKey(id)).toList();
-    if (look == null || current != null || waiting != null || left.isEmpty || !onBody(found, aim)) {
-      _restart();
+    final wanted = backFor != null || (current == null && left.isNotEmpty);
+    final aimed = wanted && waiting == null && look != null && onBody(found, aim);
+    partial = aimed && !whole;
+    // another person under the aim starts the scan over
+    final changed = aimed && _tops.isNotEmpty && alike(_average(_tops), look.top) < .4;
+    if (current != null || waiting != null || !wanted || changed) _restart();
+    if (!aimed || partial || changed) {
+      if (scan > 0 && now - _good > slip) _restart();
       return null;
     }
+    _good = now;
     scan = min(1.0, scan + step / scanTime);
     _tops.add(look.top);
     if (look.legs != null) _legs.add(look.legs!);
+    if (look.person != null) _persons.add(look.person!);
     if (scan < 1) return null;
     final learned = Outfit(_average(_tops), _legs.isEmpty ? null : _average(_legs));
+    learned.person = _direction(_persons);
     _restart();
+    final back = backFor;
+    if (back != null) {
+      backFor = null;
+      return _keepBack(back, learned) ? back : null;
+    }
     if (left.length > 1) {
       waiting = learned;
       return null;
     }
     return _keep(left.first, learned) ? current = left.first : null;
+  }
+
+  void _forget(Iterable<String> ids) {
+    ids.toList().forEach(saved.remove);
+    current = null;
+    _lastId = null;
+    clash = true;
   }
 
   bool _keep(String id, Outfit look) {
@@ -160,9 +263,22 @@ class Targets {
       return true;
     }
     // neither can be trusted now: forget them, to be scanned again after a change of clothes
-    twins.forEach(saved.remove);
-    current = null;
-    clash = true;
+    _forget(twins);
+    return false;
+  }
+
+  bool _keepBack(String id, Outfit look) {
+    final front = saved[id];
+    if (front == null) return false;
+    final twins = [
+      for (final e in saved.entries)
+        if (e.key != id && e.value.confusable(look)) e.key
+    ];
+    if (twins.isEmpty) {
+      front.back = look;
+      return true;
+    }
+    _forget([...twins, id]);
     return false;
   }
 
@@ -175,9 +291,7 @@ class Targets {
   /// the shooter says the recognised person is really another player: the clothes are alike
   void notThem() {
     if (current == null) return;
-    saved.remove(current);
-    current = null;
-    clash = true;
+    _forget([current!]);
   }
 
   /// the scanned player that a shot fired now would hit, if any

@@ -7,7 +7,8 @@ import 'weapon.dart';
 // Top left of a match: pause button, the time played, and the pause menu.
 // The time only counts up; how a match ends will be decided later.
 class MatchHud extends StatefulWidget {
-  const MatchHud({super.key});
+  const MatchHud({super.key, this.respawn = true});
+  final bool respawn; // false between phones: dying ends the match
   @override
   State<MatchHud> createState() => _MatchHudState();
 }
@@ -134,9 +135,11 @@ class _MatchHudState extends State<MatchHud> {
                                       fontWeight: FontWeight.w900,
                                       decoration: TextDecoration.none)),
                               const SizedBox(height: 22),
-                              choice(tr('إعادة', 'Respawn'), true,
-                                  () => playerHealth.value = fullHealth),
-                              const SizedBox(height: 14),
+                              if (widget.respawn) ...[
+                                choice(tr('إعادة', 'Respawn'), true,
+                                    () => playerHealth.value = fullHealth),
+                                const SizedBox(height: 14),
+                              ],
                               choice(tr('خروج', 'Exit'), false, () => Navigator.pop(context)),
                             ]))))),
         if (paused)

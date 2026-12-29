@@ -1,4 +1,5 @@
-﻿import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart';
+import 'xp.dart' as earned;
 
 const rankNames = ['مبتدئ Beginner', 'برونزي Bronze', 'فضي Silver', 'ذهبي Gold',
   'بلاتيني Platinum', 'ماسي Diamond', 'نخبة Elite', 'فانتوم Phantom'];
@@ -19,11 +20,19 @@ class Progress extends ChangeNotifier {
       : (xp - rankXp[rank]) / (rankXp[rank + 1] - rankXp[rank]);
 
   Future<void> load() async {
-    // nothing is read from the phone: the numbers come from the server
+    // XP is earned by damage and kept on the phone; the other numbers come from the server
+    await earned.xp.load();
+    earned.xp.addListener(_earned);
+    _earned();
+  }
+
+  void _earned() {
+    xp = earned.xp.total;
+    notifyListeners();
   }
 
   void sync(Map<String, dynamic>? m) {
-    xp = m?['xp'] ?? 0;
+    xp = earned.xp.total;
     matches = m?['matches'] ?? 0;
     wins = m?['wins'] ?? 0;
     friends = m?['friends'] ?? 0;

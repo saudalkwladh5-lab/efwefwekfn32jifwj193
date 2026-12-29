@@ -91,6 +91,7 @@ class _RoomScreenState extends State<RoomScreen> with SingleTickerProviderStateM
         .onBroadcast(event: 'start', callback: (_) => play())
         .onBroadcast(event: 'hit', callback: (m) => link.receive('hit', m))
         .onBroadcast(event: 'took', callback: (m) => link.receive('took', m))
+        .onBroadcast(event: 'out', callback: (m) => link.receive('out', m))
         .subscribe((status, error) async {
       if (status == RealtimeSubscribeStatus.subscribed) {
         await room.track({
@@ -147,6 +148,11 @@ class _RoomScreenState extends State<RoomScreen> with SingleTickerProviderStateM
   }
 
   Future<void> play() async {
+    // still looking at the last results: tell the others not to wait for this phone
+    if (playing) {
+      Future.delayed(const Duration(seconds: 2),
+          () => channel?.sendBroadcastMessage(event: 'out', payload: {'from': id}));
+    }
     if (!mounted || playing || problem != null) return;
     playing = true;
     await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => TestMatch(link: link)));

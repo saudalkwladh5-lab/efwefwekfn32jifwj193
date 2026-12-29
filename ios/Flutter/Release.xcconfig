@@ -1,1 +1,3 @@
 #include "Generated.xcconfig"
+// keeps the names the recognition model library looks up (tflite_flutter)
+STRIP_STYLE = non-global

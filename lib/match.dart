@@ -1,12 +1,17 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:material_ui/material_ui.dart';
+import 'battle.dart';
 import 'crosshair.dart';
+import 'health_bar.dart';
 import 'hud.dart';
 import 'link.dart';
+import 'results.dart';
 import 'settings.dart';
 import 'target.dart';
 import 'weapon.dart';
+import 'xp_widgets.dart';
 
 // Temporary: enter a match alone to try it, until phones can be linked.
 // The real room through the camera, the weapon and the same white circle as solo.
@@ -19,13 +24,49 @@ class TestMatch extends StatefulWidget {
 
 class _TestMatchState extends State<TestMatch> {
   CameraController? camera;
-  bool failed = false;
+  bool failed = false, over = false;
+  late final Battle? battle =
+      widget.link == null ? null : Battle(widget.link!.opponents().keys);
+  Timer? watching, ending;
+  final missing = <String, int>{}; // seconds each opponent has not been seen
 
   @override
   void initState() {
     super.initState();
     openCamera();
+    final link = widget.link;
+    if (link == null) return;
+    battle; // the players of this match are those in the room now
+    playerHealth.addListener(healthChanged);
+    // a phone that closed or lost its connection says nothing
+    watching = Timer.periodic(const Duration(seconds: 1), (_) {
+      final here = link.opponents();
+      for (final id in battle!.opponents) {
+        missing[id] = here.containsKey(id) ? 0 : (missing[id] ?? 0) + 1;
+        if (missing[id]! >= 6) gone(id);
+      }
+    });
   }
+
+  void healthChanged() {
+    if (playerHealth.value != 0 || battle!.won != null) return;
+    battle!.died();
+    // after the answer to the last hit has left, so the shooter gets its points
+    scheduleMicrotask(leaveMatch);
+    finish();
+  }
+
+  void leaveMatch() => widget.link!.send('out', {'from': widget.link!.me});
+
+  void gone(String id) {
+    battle!.left(id);
+    if (battle!.won != null) finish();
+  }
+
+  // a short moment so the last answers arrive, then the results
+  void finish() => ending ??= Timer(const Duration(milliseconds: 1400), () {
+        if (mounted) setState(() => over = true);
+      });
 
   Future<void> openCamera() async {
     try {
@@ -50,6 +91,13 @@ class _TestMatchState extends State<TestMatch> {
 
   @override
   void dispose() {
+    watching?.cancel();
+    ending?.cancel();
+    if (widget.link != null) {
+      playerHealth.removeListener(healthChanged);
+      // walking out of a running match
+      if (battle!.won == null) leaveMatch();
+    }
     camera?.dispose();
     super.dispose();
   }
@@ -57,6 +105,16 @@ class _TestMatchState extends State<TestMatch> {
   @override
   Widget build(BuildContext context) {
     final preview = camera;
+    if (over) {
+      return Scaffold(
+          body: Stack(fit: StackFit.expand, children: [
+        ResultsScreen(
+            won: battle!.won!,
+            damage: battle!.damage,
+            onContinue: () => Navigator.pop(context)),
+        const UnlockNotice(),
+      ]));
+    }
     return Scaffold(
         backgroundColor: Colors.black,
         body: Stack(fit: StackFit.expand, children: [
@@ -70,13 +128,18 @@ class _TestMatchState extends State<TestMatch> {
                     child: CameraPreview(preview))),
             const WeaponLayer(),
             const IgnorePointer(child: CustomPaint(painter: Crosshair())),
-            TargetLayer(preview, link: widget.link),
+            TargetLayer(preview, link: widget.link, battle: battle, onOut: gone),
           ],
           if (failed)
             Center(
                 child: Text(tr('تعذر تشغيل الكاميرا', 'Could not start the camera'),
                     style: const TextStyle(color: Colors.white))),
-          const Positioned.fill(child: MatchHud()),
+          Positioned.fill(child: MatchHud(respawn: widget.link == null)),
+          const Positioned(
+              left: 12,
+              top: 64,
+              child: SafeArea(left: false, child: IgnorePointer(child: XpCounter()))),
+          const UnlockNotice(),
         ]));
   }
 }

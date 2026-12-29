@@ -6,12 +6,16 @@ import 'package:flutter/services.dart';
 import 'package:google_mlkit_commons/google_mlkit_commons.dart';
 import 'package:google_mlkit_pose_detection/google_mlkit_pose_detection.dart';
 import 'package:material_ui/material_ui.dart';
+import 'battle.dart';
 import 'damage.dart';
 import 'health_bar.dart';
 import 'link.dart';
+import 'reid.dart';
+import 'reid_crop.dart';
 import 'settings.dart';
 import 'target_lock.dart';
 import 'weapon.dart';
+import 'xp.dart';
 
 // how often the camera picture is read, by graphics quality
 int get _every => settings.quality == 'منخفضة' ? 250 : settings.quality == 'متوسطة' ? 170 : 110;
@@ -80,15 +84,21 @@ Outfit? _lookOf(CameraImage image, int turn, Map<String, Point<double>> points) 
 /// Over the camera in a match: scans each opponent once, knows them again by their
 /// clothes, and sends the damage of a hit to that player's phone.
 class TargetLayer extends StatefulWidget {
-  const TargetLayer(this.camera, {super.key, this.link});
+  const TargetLayer(this.camera, {super.key, this.link, this.battle, this.onOut});
   final CameraController camera;
   final MatchLink? link; // null when trying the match alone
+  final Battle? battle;
+  final void Function(String id)? onOut; // an opponent died or left
   @override
   State<TargetLayer> createState() => _TargetLayerState();
 }
 
 class _TargetLayerState extends State<TargetLayer> {
-  final detector = PoseDetector(options: PoseDetectorOptions(mode: PoseDetectionMode.stream));
+  // the more exact body model on high quality
+  final detector = PoseDetector(
+      options: PoseDetectorOptions(
+          mode: PoseDetectionMode.stream,
+          model: _every == 110 ? PoseDetectionModel.accurate : PoseDetectionModel.base));
   final targets = Targets();
   final clock = Stopwatch()..start();
   // not null while a shot would land: the damage numbers show only then
@@ -99,6 +109,8 @@ class _TargetLayerState extends State<TargetLayer> {
   String notice = '';
   Color noticeColor = Colors.white;
   Size screen = Size.zero;
+  Reid? reid; // null until loaded, or when it cannot run
+  bool dark = false;
   int checked = 0;
   bool working = false, closed = false, broken = false;
 
@@ -112,6 +124,14 @@ class _TargetLayerState extends State<TargetLayer> {
     super.initState();
     shots.addListener(shot);
     widget.link?.listener = message;
+    Reid.load().then((model) {
+      if (!mounted) return;
+      reid = model;
+      if (model == null) {
+        say(tr('النموذج الجديد لم يعمل، التعرف بالألوان فقط', 'New model failed. Colours only'),
+            Colors.orangeAccent, 5);
+      }
+    });
     widget.camera.startImageStream(look).catchError((Object _) {
       if (mounted) setState(() => broken = true);
     });
@@ -127,18 +147,35 @@ class _TargetLayerState extends State<TargetLayer> {
   }
 
   void message(String event, Map<String, dynamic> data) {
-    final link = widget.link!;
-    if (!mounted || data['to'] != link.me) return;
-    final from = data['from'] as String, amount = data['amount'] as int;
+    final link = widget.link!, battle = widget.battle!;
+    if (!mounted) return;
+    if (event == 'out') {
+      widget.onOut?.call(data['from'] as String);
+      return;
+    }
+    if (data['to'] != link.me) return;
+    final from = data['from'] as String, number = data['n'];
+    var amount = data['amount'] as int;
     final name = link.opponents()[from] ?? '';
     if (event == 'hit') {
-      if (playerHealth.value == 0) return;
+      if (playerHealth.value == 0 || amount <= 0 || !battle.fresh(from, number)) return;
+      final before = playerHealth.value;
       damagePlayer(amount);
+      // only what was really taken counts for the shooter
+      amount = before - playerHealth.value;
       HapticFeedback.heavyImpact();
       say('${tr('أصابك', 'Hit by')} $name  -$amount', Colors.redAccent);
-      link.send('took',
-          {'to': from, 'from': link.me, 'amount': amount, 'dead': playerHealth.value == 0});
+      link.send('took', {
+        'to': from,
+        'from': link.me,
+        'amount': amount,
+        'n': number,
+        'dead': playerHealth.value == 0
+      });
     } else if (event == 'took') {
+      amount = battle.confirmed(from, number, amount);
+      if (amount == 0) return;
+      xp.add(amount);
       say(
           data['dead'] == true
               ? '${tr('هزمت', 'You defeated')} $name'
@@ -150,8 +187,8 @@ class _TargetLayerState extends State<TargetLayer> {
   // shots of an automatic weapon are added up, a few messages a second
   void flush() {
     final link = widget.link!;
-    pending.forEach(
-        (to, amount) => link.send('hit', {'to': to, 'from': link.me, 'amount': amount}));
+    pending.forEach((to, amount) => link.send('hit',
+        {'to': to, 'from': link.me, 'amount': amount, 'n': widget.battle!.hit(to, amount)}));
     pending.clear();
     sending = null;
   }
@@ -186,10 +223,40 @@ class _TargetLayerState extends State<TargetLayer> {
           k,
           Point((p.x - picture.width / 2) * s + screen.width / 2,
               (p.y - picture.height / 2) * s + screen.height / 2)));
+      final plane = image.planes.first;
+      final light = brightness(
+          plane.bytes, plane.bytesPerRow, image.width, image.height, Platform.isAndroid);
+      // two limits, so the warning does not flicker
+      dark = light < (dark ? 70 : 55);
       final colours = _lookOf(image, turn, points);
+      final back = targets.backFor != null;
+      final whole = wholeBody(found, Point(screen.width, screen.height), head: !back);
+      final model = reid;
+      // the second model is heavy: asked only while nobody is locked
+      if (model != null && colours != null && whole && (back || targets.current == null)) {
+        try {
+          colours.person = await model.describe(image, turn, points.values);
+        } catch (_) {
+          reid = null;
+          if (mounted) {
+            say(tr('توقف النموذج الجديد، التعرف بالألوان فقط', 'New model stopped. Colours only'),
+                Colors.orangeAccent, 5);
+          }
+        }
+        if (!mounted || closed) return;
+      }
       String? scanned;
-      setState(() => scanned = targets.update(found, colours, aim, opponents.keys, now));
-      if (scanned != null) identified(scanned!);
+      setState(() =>
+          scanned = targets.update(found, colours, aim, opponents.keys, now, whole: whole));
+      if (scanned != null) {
+        if (back && targets.backFor == null) {
+          HapticFeedback.heavyImpact();
+          say('${tr('تم مسح الظهر', 'Back scanned')}  ${opponents[scanned] ?? ''}',
+              Colors.cyanAccent);
+        } else {
+          identified(scanned!);
+        }
+      }
       warnIfAlike();
       onTarget.value = targets.under(aim, now);
       queue.confirm(onTarget.value, taken).forEach(hit);
@@ -227,11 +294,32 @@ class _TargetLayerState extends State<TargetLayer> {
     targets.clash = false;
     onTarget.value = null;
     say(
-        tr('لا يمكن التفريق بين الأهداف، البسوا ملابس مختلفة',
-            'Cannot tell the targets apart. Wear different clothes'),
+        tr('الملابس متشابهة جداً! البسوا لوناً مختلفاً ثم أعيدوا المسح',
+            'Clothes too alike! Wear a different colour and scan again'),
         Colors.orangeAccent,
-        5);
+        6);
   }
+
+  // after the front, each player's back can be scanned too
+  Widget backs() => Wrap(spacing: 12, children: [
+        for (final p in opponents.entries)
+          if (targets.saved[p.key] != null && targets.saved[p.key]!.back == null)
+            GestureDetector(
+                onTap: () => setState(
+                    () => targets.scanBack(targets.backFor == p.key ? null : p.key)),
+                child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                    decoration: BoxDecoration(
+                        color: const Color(0x99000000),
+                        border: Border.all(color: Colors.cyanAccent, width: 1.5),
+                        borderRadius: BorderRadius.circular(12)),
+                    child: label(
+                        targets.backFor == p.key
+                            ? tr('صوّب على ظهره… (إلغاء)', 'Aim at the back… (cancel)')
+                            : '${tr('أدار ظهره؟ امسحه', 'Turned around? Scan')}  ${p.value}',
+                        Colors.white,
+                        14))),
+      ]);
 
   // offered when a recognised person may be another player dressed the same
   Widget another() => GestureDetector(
@@ -309,6 +397,24 @@ class _TargetLayerState extends State<TargetLayer> {
           if (targets.waiting != null)
             Positioned(left: 0, right: 0, top: screen.height * .28, child: Center(child: who())),
           IgnorePointer(child: DamageNumbers(onTarget)),
+          // under the aiming circle, in the middle of the screen
+          Positioned(
+              left: 0,
+              right: 0,
+              top: screen.height * .58,
+              child: IgnorePointer(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (dark)
+                  label(tr('الإضاءة ضعيفة، قوِّ ضوء الغرفة', 'Low light. Turn up the room light'),
+                      Colors.amberAccent, 20),
+                if (targets.partial)
+                  label(
+                      tr('يجب أن يكون الهدف واقفاً وتظهر جميع أجزاء جسمه',
+                          'The target must stand with the whole body in view'),
+                      Colors.orangeAccent,
+                      17),
+              ]))),
+          Positioned(left: 0, right: 0, bottom: screen.height * .05, child: Center(child: backs())),
           if (targets.current != null && opponents.keys.any((k) => !targets.saved.containsKey(k)))
             Positioned(left: 0, right: 0, top: screen.height * .12, child: Center(child: another())),
         ]);

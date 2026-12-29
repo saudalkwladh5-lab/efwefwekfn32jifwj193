@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'xp.dart';
 
 const weaponNames = ['PISTOL', 'SCAR'];
 const dailyCap = 1000;
@@ -13,10 +14,11 @@ class Profile extends ChangeNotifier {
   String _day = '';
 
   // 0 the pistol, 1 the SCAR; chosen in the armory before a match
-  int get weapon => _weapon == 1 ? 1 : 0;
+  int get weapon => _weapon == 1 && xp.scarUnlocked ? 1 : 0;
 
   Future<void> load() async {
     final s = _s ??= await SharedPreferences.getInstance();
+    await xp.load();
     name = s.getString('p_user') ?? '';
     _weapon = s.getInt('p_weapon') ?? 0;
     coins = 0; // coins live on the server only
@@ -32,6 +34,7 @@ class Profile extends ChangeNotifier {
   }
 
   Future<void> pick(int i) async {
+    if (i == 1 && !xp.scarUnlocked) return;
     _weapon = i;
     notifyListeners();
     await _s?.setInt('p_weapon', i);

@@ -7,6 +7,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'profile.dart';
+import 'xp.dart';
 import 'progress.dart';
 import 'ranks.dart' as ranks;
 import 'music.dart';
@@ -1078,7 +1079,7 @@ class Armory extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _page(ListenableBuilder(
-      listenable: Listenable.merge([profile, progress, settings]),
+      listenable: Listenable.merge([profile, progress, settings, xp]),
       builder: (_, __) => Stack(children: [
             const Positioned(left: 44, top: 36, child: _Back()),
             Positioned(left: 0, right: 0, top: 42, child: Center(child: Text(tr('الأسلحة', 'ARMORY'), style: _s(60)))),
@@ -1096,12 +1097,25 @@ class Armory extends StatelessWidget {
                                 edge: profile.weapon == i ? _gold : _cyan.withValues(alpha: .5),
                                 Column(children: [
                                   Expanded(
-                                      child: Image.asset(
-                                          i == 0 ? 'assets/weapons/armory1.png' : 'assets/weapons/w2.png')),
+                                      child: Stack(alignment: Alignment.center, children: [
+                                    Opacity(
+                                        opacity: i == 1 && !xp.scarUnlocked ? .3 : 1,
+                                        child: Image.asset(i == 0
+                                            ? 'assets/weapons/armory1.png'
+                                            : 'assets/weapons/w2.png')),
+                                    if (i == 1 && !xp.scarUnlocked)
+                                      const Icon(Icons.lock, color: Colors.white, size: 90),
+                                  ])),
                                   Padding(
                                       padding: const EdgeInsets.all(14),
                                       child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                                         Text(weaponNames[i], style: _s(34)),
+                                        Text(
+                                            i == 1 && !xp.scarUnlocked
+                                                ? '${xp.total} / $scarXp XP'
+                                                : 'UNLOCKED',
+                                            textDirection: TextDirection.ltr,
+                                            style: _s(26, i == 1 && !xp.scarUnlocked ? _gold : _cyan)),
                                         if (profile.weapon == i)
                                           const Icon(Icons.check_circle, color: _gold, size: 40),
                                       ])),
