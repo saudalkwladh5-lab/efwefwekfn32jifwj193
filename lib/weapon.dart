@@ -516,7 +516,7 @@ class _WeaponLayerState extends State<WeaponLayer>
   static const muzzle = Offset(860, 303);
   // its size against the screen height, and where the right edge of its picture
   // is, counted in screen heights from the middle of the screen
-  static const rifleScale = 1.0, rifleRight = .847, rifleDrop = .018;
+  static const rifleScale = 1.15, rifleRight = .9, rifleDrop = .018;
 
   // where the tip of the barrel is, counted from the middle of the screen
   Offset tip(Size screen) => rifle
@@ -558,7 +558,7 @@ class _WeaponLayerState extends State<WeaponLayer>
         child: IgnorePointer(
             child: image == null
                 ? const SizedBox.shrink()
-                : RawImage(image: image, fit: BoxFit.fill, filterQuality: FilterQuality.low)));
+                : RawImage(image: image, fit: BoxFit.fill, filterQuality: FilterQuality.high)));
   }
 
   // the pistol's aiming video is the whole 1888 x 864 screen; only the part with the
@@ -711,14 +711,33 @@ class _WeaponLayerState extends State<WeaponLayer>
 Widget aimButton(VoidCallback onTap, bool aimed) => GestureDetector(
     behavior: HitTestBehavior.opaque,
     onTap: onTap,
-    child: Container(
-        width: 56,
-        height: 56,
-        decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: aimed ? const Color(0x66FFFFFF) : const Color(0x0FFFFFFF),
-            border: Border.all(color: Colors.white, width: 1.5)),
-        child: const Icon(Icons.center_focus_strong, color: Colors.white, size: 30)));
+    child: CustomPaint(size: const Size(56, 56), painter: _Scope(aimed)));
+
+// a simple scope: a ring, four short lines and a red dot; blue while aiming
+class _Scope extends CustomPainter {
+  const _Scope(this.aimed);
+  final bool aimed;
+
+  @override
+  void paint(Canvas canvas, Size s) {
+    final c = s.center(Offset.zero);
+    final r = s.width / 2;
+    canvas.drawCircle(c, r, Paint()..color = const Color(0x55000000));
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5
+      ..strokeCap = StrokeCap.round
+      ..color = aimed ? const Color(0xFF27D9FF) : Colors.white;
+    canvas.drawCircle(c, r * .58, line);
+    for (final way in const [Offset(1, 0), Offset(-1, 0), Offset(0, 1), Offset(0, -1)]) {
+      canvas.drawLine(c + way * (r * .34), c + way * (r * .8), line);
+    }
+    canvas.drawCircle(c, 3, Paint()..color = const Color(0xFFFF3B30));
+  }
+
+  @override
+  bool shouldRepaint(_Scope old) => old.aimed != aimed;
+}
 
 // pictures of the fire button and the bullets gauge, for the screen that moves the buttons
 Widget firePreview() => Container(

@@ -163,30 +163,11 @@ class Home extends StatelessWidget {
                                   tap(20, 245, 545, 693, () => _go(context, Quiet(child: Builder(builder: solo)))),
                                   at(520, 261, 1101, 730, FfaMenu(
                                       join: () => openJoin(context),
-                                      create: () => _rooms(context, tr('إنشاء غرفة', 'CREATE ROOM'), {
-                                            tr('الكل ضد الكل', 'FREE FOR ALL'): [
-                                              tr('1 ضد 1', '1 vs 1'),
-                                              tr('3 لاعبين', '3 players')
-                                            ]
-                                          }))),
+                                      create: () => openCreate(context))),
                                   tap(1137, 262, 1620, 704, () => openTeams(context)),
                                 ]))))))) ;
   }
 }
-
-// there is no network play yet, so choosing a size only says so
-void _rooms(BuildContext context, String title, Map<String, List<String>> groups) => _say(
-    context,
-    title,
-    SizedBox(width: 520, child: Column(mainAxisSize: MainAxisSize.min, children: [
-      for (final g in groups.entries) ...[
-        Padding(padding: const EdgeInsets.all(8), child: Text(g.key, style: _t(19, _teal))),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final s in g.value)
-            FilledButton(onPressed: () => openLobby(context, title, s), child: Text(s)),
-        ]),
-      ]
-    ])));
 
 class _Rewards extends StatelessWidget {
   const _Rewards();

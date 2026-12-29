@@ -18,7 +18,9 @@ class RoomScreen extends StatefulWidget {
   State<RoomScreen> createState() => _RoomScreenState();
 }
 
-class _RoomScreenState extends State<RoomScreen> {
+class _RoomScreenState extends State<RoomScreen> with SingleTickerProviderStateMixin {
+  // the light of the start button breathes while the room is full
+  late final AnimationController pulse;
   final id = '${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(1 << 30)}';
   RealtimeChannel? channel;
   late final link = MatchLink(
@@ -32,17 +34,53 @@ class _RoomScreenState extends State<RoomScreen> {
   String? problem;
   bool joined = false, playing = false;
   Timer? wait;
+  // who creates a room picks 2 or 3 players first; null until then
+  int? chosen;
 
   bool get hasHost => players.any((p) => p['host'] == true);
   int get size => widget.host
-      ? widget.size
+      ? chosen ?? widget.size
       : players.where((p) => p['host'] == true).map((p) => p['size'] as int).firstOrNull ?? 3;
 
   @override
   void initState() {
     super.initState();
+    // made here, not on first use: a room that never fills still disposes it
+    pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))
+      ..repeat(reverse: true);
+    // a guest joins at once, the host after picking the size
+    if (!widget.host) connect();
+  }
+
+  void pick(int count) {
+    if (chosen != null) return;
+    setState(() => chosen = count);
     connect();
   }
+
+  // the picture with the two cards: 2 PLAYERS and 3 PLAYERS
+  Widget picker() => Scaffold(
+      backgroundColor: const Color(0xFF070E26),
+      body: Center(
+          child: FittedBox(
+              child: SizedBox(
+                  width: 1672,
+                  height: 941,
+                  child: Stack(children: [
+                    Positioned.fill(child: Image.asset('assets/ui/pick.jpg', fit: BoxFit.fill)),
+                    button(const Rect.fromLTRB(175, 298, 783, 658), () => pick(2)),
+                    button(const Rect.fromLTRB(889, 298, 1498, 658), () => pick(3)),
+                    Positioned(
+                        left: 40,
+                        top: 30,
+                        child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => Navigator.pop(context),
+                            child: const Padding(
+                                padding: EdgeInsets.all(20),
+                                child: Icon(Icons.arrow_back_ios_new,
+                                    color: Colors.white, size: 64)))),
+                  ])))));
 
   void connect() {
     final room = Supabase.instance.client.channel('room:${widget.code}',
@@ -59,7 +97,7 @@ class _RoomScreenState extends State<RoomScreen> {
           'id': id,
           'name': profile.name.isEmpty ? 'PLAYER' : profile.name,
           'host': widget.host,
-          'size': widget.size,
+          'size': size,
           'weapon': profile.weapon,
           'at': DateTime.now().millisecondsSinceEpoch,
         });
@@ -117,105 +155,191 @@ class _RoomScreenState extends State<RoomScreen> {
 
   @override
   void dispose() {
+    pulse.dispose();
     wait?.cancel();
     leave();
     super.dispose();
   }
 
   Widget line(String text, double size, [Color color = Colors.white]) => FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Text(text,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-              color: color,
-              fontSize: size,
-              fontWeight: FontWeight.w900,
-              decoration: TextDecoration.none,
-              shadows: const [Shadow(color: Colors.black, blurRadius: 8)])));
+      fit: BoxFit.scaleDown, child: Text(text, textAlign: TextAlign.center, style: style(size, color)));
 
-  // a place on the 1672 x 941 picture
-  Widget at(double left, double top, double width, double height, Widget child) =>
-      Positioned(left: left, top: top, width: width, height: height, child: Center(child: child));
+  TextStyle style(double size, Color color) => TextStyle(
+      color: color,
+      fontSize: size,
+      fontWeight: FontWeight.w900,
+      fontStyle: FontStyle.italic,
+      decoration: TextDecoration.none,
+      shadows: const [Shadow(color: Colors.black, blurRadius: 8)]);
 
-  // the picture of the waiting room, with the code and the names written on it
-  List<Widget> room() => [
-        at(556, 40, 560, 84, line(tr('غرفة الانتظار', 'WAITING ROOM'), 50)),
-        at(486, 176, 700, 46, line(tr('رمز الغرفة', 'ROOM CODE'), 30, Colors.white70)),
-        at(
-            486,
-            222,
-            700,
-            104,
-            GestureDetector(
-                onTap: () => Clipboard.setData(ClipboardData(text: widget.code)),
-                child: line(widget.code, 82, const Color(0xFF27D9FF)))),
-        for (var i = 0; i < 3; i++) ...[
-          // the weapon each player chose, and the name: gold for who made the room
-          if (i < players.length)
-            at(
-                176 + i * 470,
-                388,
-                380,
-                206,
-                Image.asset('assets/weapons/w${players[i]['weapon'] == 1 ? 2 : 1}.png',
-                    fit: BoxFit.contain)),
-          at(
-              176 + i * 470,
-              612,
-              380,
-              76,
-              i < players.length
-                  ? line('${players[i]['name']}${players[i]['host'] == true ? '  ★' : ''}', 46,
-                      players[i]['host'] == true ? const Color(0xFFFFB62E) : Colors.white)
-                  : line(i < size ? tr('بانتظار لاعب', 'Waiting for a player') : '—', 32,
-                      Colors.white38)),
-        ],
-        if (!joined) at(786, 720, 100, 60, const CircularProgressIndicator())
-        else at(636, 722, 400, 54, line('${players.length} / $size', 38, Colors.white70)),
-        at(
-            536,
-            790,
-            600,
-            108,
-            widget.host
-                ? GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: players.length < 2
-                        ? null
-                        : () => channel?.sendBroadcastMessage(event: 'start', payload: {}),
-                    child: SizedBox.expand(
-                        child: Center(
-                            child: line(tr('ابدأ المباراة', 'Start match'), 48,
-                                players.length < 2 ? Colors.white38 : Colors.white))))
-                : line(tr('بانتظار صاحب الغرفة', 'Waiting for the host'), 40)),
-      ];
+  Widget at(Rect place, Widget child) =>
+      Positioned.fromRect(rect: place, child: Center(child: child));
+
+  Widget button(Rect place, VoidCallback onTap) => Positioned.fromRect(
+      rect: place, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap));
+
+  // the name in the top box: gold with a small crown for who made the room
+  Widget name(Map<String, dynamic> player) {
+    final owner = player['host'] == true;
+    return FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(mainAxisSize: MainAxisSize.min, textDirection: TextDirection.ltr, children: [
+          if (owner) ...const [
+            CustomPaint(size: Size(42, 30), painter: _Crown()),
+            SizedBox(width: 12),
+          ],
+          Text('${player['name']}',
+              style: style(34, owner ? const Color(0xFFFFC83D) : Colors.white)),
+        ]));
+  }
+
+  // the code, the players and the start button, written on the picture
+  List<Widget> room(_Layout l) {
+    final full = hasHost && players.length >= size;
+    final spot = l.startArt;
+    return [
+      at(l.code, line(widget.code, 46)),
+      button(l.copy, () => Clipboard.setData(ClipboardData(text: widget.code))),
+      at(l.count, line('$size/${players.length}', 34)),
+      for (var i = 0; i < min(players.length, l.names.length); i++) ...[
+        // the name, and under it the chosen weapon lying flat
+        at(l.names[i].deflate(6), name(players[i])),
+        Positioned.fromRect(
+            rect: l.weapons[i],
+            child: Image.asset('assets/ui/room_w${players[i]['weapon'] == 1 ? 2 : 1}.png',
+                fit: BoxFit.contain, filterQuality: FilterQuality.medium)),
+      ],
+      // the picture shows a dull button: golden and glowing only when the room is full
+      if (full) ...[
+        Positioned.fromRect(
+            rect: spot.inflate(48),
+            child: IgnorePointer(
+                child: FadeTransition(
+                    opacity: Tween<double>(begin: .2, end: .85).animate(pulse),
+                    child: Image.asset('assets/ui/glow${l.seats}.png', fit: BoxFit.fill)))),
+        Positioned.fromRect(
+            rect: spot,
+            child: IgnorePointer(
+                child: Image.asset('assets/ui/start${l.seats}.png', fit: BoxFit.fill))),
+        if (widget.host)
+          button(spot, () => channel?.sendBroadcastMessage(event: 'start', payload: {})),
+      ],
+    ];
+  }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-      backgroundColor: const Color(0xFF070E26),
-      body: Center(
-          child: FittedBox(
-              child: SizedBox(
-                  width: 1672,
-                  height: 941,
-                  child: Stack(children: [
-                    Positioned.fill(child: Image.asset('assets/ui/room.jpg', fit: BoxFit.fill)),
-                    if (problem != null)
-                      at(236, 400, 1200, 260,
-                          ColoredBox(
-                              color: const Color(0xF2090C2A),
-                              child: Center(child: line(problem!, 54, const Color(0xFFFF6060)))))
-                    else
-                      ...room(),
-                    // the cross drawn in the picture
-                    at(
-                        1510,
-                        24,
-                        134,
-                        116,
-                        GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => Navigator.pop(context),
-                            child: const SizedBox.expand())),
-                  ])))));
+  Widget build(BuildContext context) {
+    if (widget.host && chosen == null) return picker();
+    final l = size <= 2 ? _two : _three;
+    // a guest does not know the size of the room until the host is seen
+    final ready = joined && (widget.host || hasHost);
+    return Scaffold(
+        backgroundColor: const Color(0xFF070E26),
+        body: Center(
+            child: FittedBox(
+                child: SizedBox(
+                    width: l.picture.width,
+                    height: l.picture.height,
+                    child: Stack(children: [
+                      Positioned.fill(
+                          child: Image.asset('assets/ui/room${l.seats}.jpg', fit: BoxFit.fill)),
+                      if (problem != null)
+                        at(
+                            Rect.fromLTWH(237, 300, l.picture.width - 474, 240),
+                            ColoredBox(
+                                color: const Color(0xF2090C2A),
+                                child: Center(
+                                    child: line(problem!, 54, const Color(0xFFFF6060)))))
+                      else if (ready)
+                        ...room(l)
+                      else
+                        const Center(child: CircularProgressIndicator()),
+                      // the arrow drawn in the picture
+                      button(l.back, () => Navigator.pop(context)),
+                    ])))));
+  }
 }
+
+// the small crown of the room owner
+class _Crown extends CustomPainter {
+  const _Crown();
+
+  @override
+  void paint(Canvas canvas, Size s) {
+    final w = s.width, h = s.height;
+    final shape = Path()
+      ..moveTo(w * .12, h * .8)
+      ..lineTo(w * .04, h * .2)
+      ..lineTo(w * .3, h * .48)
+      ..lineTo(w * .5, h * .04)
+      ..lineTo(w * .7, h * .48)
+      ..lineTo(w * .96, h * .2)
+      ..lineTo(w * .88, h * .8)
+      ..close();
+    final band = Rect.fromLTRB(w * .12, h * .86, w * .88, h);
+    final gold = Paint()
+      ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFFFF1A8), Color(0xFFFFB62E), Color(0xFFE08600)]).createShader(Offset.zero & s);
+    canvas.drawPath(
+        shape,
+        Paint()
+          ..color = const Color(0xAAFFB62E)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
+    canvas.drawPath(shape, gold);
+    canvas.drawRect(band, gold);
+    for (final tip in const [Offset(.04, .2), Offset(.5, .04), Offset(.96, .2)]) {
+      canvas.drawCircle(Offset(w * tip.dx, h * tip.dy), h * .09, gold);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Crown old) => false;
+}
+
+// where things are on each picture, in its own pixels
+class _Layout {
+  const _Layout(this.seats, this.picture, this.back, this.code, this.copy, this.count,
+      this.names, this.weapons, this.startArt);
+  final int seats;
+  final Size picture;
+  final Rect back, code, copy, count, startArt;
+  final List<Rect> names, weapons;
+}
+
+const _three = _Layout(
+    3,
+    Size(1774, 887),
+    Rect.fromLTRB(40, 25, 185, 110),
+    Rect.fromLTRB(228, 40, 438, 95),
+    Rect.fromLTRB(440, 30, 535, 105),
+    Rect.fromLTRB(1600, 42, 1712, 92),
+    [
+      Rect.fromLTRB(225, 222, 596, 276),
+      Rect.fromLTRB(710, 222, 1070, 276),
+      Rect.fromLTRB(1187, 222, 1554, 276),
+    ],
+    [
+      Rect.fromLTRB(222, 315, 598, 555),
+      Rect.fromLTRB(702, 315, 1078, 555),
+      Rect.fromLTRB(1182, 315, 1558, 555),
+    ],
+    Rect.fromLTRB(1215, 690, 1774, 875));
+
+const _two = _Layout(
+    2,
+    Size(1859, 846),
+    Rect.fromLTRB(90, 25, 195, 110),
+    Rect.fromLTRB(245, 40, 458, 95),
+    Rect.fromLTRB(460, 30, 560, 105),
+    Rect.fromLTRB(1660, 42, 1772, 92),
+    [
+      Rect.fromLTRB(431, 229, 841, 290),
+      Rect.fromLTRB(1016, 229, 1420, 290),
+    ],
+    [
+      Rect.fromLTRB(436, 330, 836, 575),
+      Rect.fromLTRB(1018, 330, 1418, 575),
+    ],
+    Rect.fromLTRB(1290, 690, 1859, 835));

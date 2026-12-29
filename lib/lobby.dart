@@ -221,6 +221,10 @@ class _JoinState extends State<_Join> {
 }
 
 // title is the dialog title, size is the chosen button text such as "3 ..." or "2 .. 2"
+// CREATE ROOM: straight to the 2 or 3 players picture
+void openCreate(BuildContext context) =>
+    Navigator.push(context, _roomRoute(RoomScreen(_newCode(), host: true)));
+
 void openLobby(BuildContext context, String title, String size) {
   final numbers = [for (final m in RegExp(r'\d+').allMatches(size)) int.parse(m[0]!)];
   final count = numbers.fold(0, (a, b) => a + b);
