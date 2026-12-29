@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'link.dart';
 import 'match.dart';
 import 'profile.dart';
 import 'settings.dart';
@@ -20,6 +21,13 @@ class RoomScreen extends StatefulWidget {
 class _RoomScreenState extends State<RoomScreen> {
   final id = '${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(1 << 30)}';
   RealtimeChannel? channel;
+  late final link = MatchLink(
+      id,
+      () => {
+            for (final p in players)
+              if (p['id'] != id) p['id'] as String: p['name'] as String
+          },
+      (event, data) => channel?.sendBroadcastMessage(event: event, payload: data));
   List<Map<String, dynamic>> players = [];
   String? problem;
   bool joined = false, playing = false;
@@ -43,6 +51,8 @@ class _RoomScreenState extends State<RoomScreen> {
     room
         .onPresenceSync((_) => sync())
         .onBroadcast(event: 'start', callback: (_) => play())
+        .onBroadcast(event: 'hit', callback: (m) => link.receive('hit', m))
+        .onBroadcast(event: 'took', callback: (m) => link.receive('took', m))
         .subscribe((status, error) async {
       if (status == RealtimeSubscribeStatus.subscribed) {
         await room.track({
@@ -101,7 +111,7 @@ class _RoomScreenState extends State<RoomScreen> {
   Future<void> play() async {
     if (!mounted || playing || problem != null) return;
     playing = true;
-    await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const TestMatch()));
+    await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => TestMatch(link: link)));
     playing = false;
   }
 

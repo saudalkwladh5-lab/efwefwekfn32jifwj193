@@ -1,0 +1,355 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math';
+import 'package:camera/camera.dart';
+import 'package:flutter/services.dart';
+import 'package:google_mlkit_commons/google_mlkit_commons.dart';
+import 'package:google_mlkit_pose_detection/google_mlkit_pose_detection.dart';
+import 'package:material_ui/material_ui.dart';
+import 'damage.dart';
+import 'health_bar.dart';
+import 'link.dart';
+import 'settings.dart';
+import 'target_lock.dart';
+import 'weapon.dart';
+
+// how often the camera picture is read, by graphics quality
+int get _every => settings.quality == 'منخفضة' ? 250 : settings.quality == 'متوسطة' ? 170 : 110;
+
+ResolutionPreset get cameraQuality => settings.quality == 'منخفضة'
+    ? ResolutionPreset.low
+    : settings.quality == 'متوسطة'
+        ? ResolutionPreset.medium
+        : ResolutionPreset.high;
+
+// the colours of the shirt, and of the trousers when a knee is in view
+Outfit? _lookOf(CameraImage image, int turn, Map<String, Point<double>> points) {
+  final ls = points['leftShoulder'], rs = points['rightShoulder'];
+  if (ls == null || rs == null) return null;
+  final down = Point(0.0, max(ls.distanceTo(rs), 20.0) * 1.3);
+  final lh = points['leftHip'] ?? ls + down, rh = points['rightHip'] ?? rs + down;
+  final bytes = image.planes.first.bytes, row = image.planes.first.bytesPerRow;
+  final w = image.width, h = image.height;
+  void read(Look look, Point<double> p) {
+      // back from the upright picture to the way the sensor stored it
+      var x = p.x.round(), y = p.y.round();
+      if (turn == 90) (x, y) = (y, h - 1 - x);
+      if (turn == 180) (x, y) = (w - 1 - x, h - 1 - y);
+      if (turn == 270) (x, y) = (w - 1 - y, x);
+      if (x < 0 || y < 0 || x >= w || y >= h) return;
+      if (Platform.isAndroid) {
+        final c = h * row + (y ~/ 2) * row + (x & ~1);
+        if (c + 1 >= bytes.length) return;
+        addPixel(look, bytes[y * row + x], bytes[c + 1], bytes[c]);
+      } else {
+        final at = y * row + x * 4;
+        final blue = bytes[at], green = bytes[at + 1], red = bytes[at + 2];
+        addPixel(
+            look,
+            (.299 * red + .587 * green + .114 * blue).round(),
+            (128 - .169 * red - .331 * green + .5 * blue).round(),
+            (128 + .5 * red - .419 * green - .081 * blue).round());
+      }
+  }
+
+  Look? done(Look look, int least) =>
+      look.fold(0.0, (a, b) => a + b) < least ? null : shares(look);
+
+  final top = List.filled(lookSize, 0.0), legs = List.filled(lookSize, 0.0);
+  final wide = max(ls.distanceTo(rs), 20.0);
+  for (var i = 0; i < 12; i++) {
+    for (var j = 0; j < 12; j++) {
+      final a = .2 + i * .6 / 11, b = .15 + j * .7 / 11;
+      final from = ls + (rs - ls) * a, to = lh + (rh - lh) * a;
+      read(top, from + (to - from) * b);
+    }
+  }
+  for (final side in ['left', 'right']) {
+    final hip = points['${side}Hip'], knee = points['${side}Knee'];
+    if (hip == null || knee == null) continue;
+    for (var i = 0; i < 12; i++) {
+      for (var j = -2; j <= 2; j++) {
+        read(legs, hip + (knee - hip) * (.25 + i * .6 / 11) + Point(j * wide * .04, 0.0));
+      }
+    }
+  }
+  final shirt = done(top, 40);
+  return shirt == null ? null : Outfit(shirt, done(legs, 30));
+}
+
+/// Over the camera in a match: scans each opponent once, knows them again by their
+/// clothes, and sends the damage of a hit to that player's phone.
+class TargetLayer extends StatefulWidget {
+  const TargetLayer(this.camera, {super.key, this.link});
+  final CameraController camera;
+  final MatchLink? link; // null when trying the match alone
+  @override
+  State<TargetLayer> createState() => _TargetLayerState();
+}
+
+class _TargetLayerState extends State<TargetLayer> {
+  final detector = PoseDetector(options: PoseDetectorOptions(mode: PoseDetectionMode.stream));
+  final targets = Targets();
+  final clock = Stopwatch()..start();
+  // not null while a shot would land: the damage numbers show only then
+  final onTarget = ValueNotifier<String?>(null);
+  final pending = <String, int>{}; // damage not sent yet
+  final queue = Shots(); // shots waiting for the next picture
+  Timer? sending, hiding;
+  String notice = '';
+  Color noticeColor = Colors.white;
+  Size screen = Size.zero;
+  int checked = 0;
+  bool working = false, closed = false, broken = false;
+
+  int get now => clock.elapsedMilliseconds;
+  Point<double> get aim => Point(screen.width / 2, screen.height / 2);
+  Map<String, String> get opponents =>
+      widget.link?.opponents() ?? {'test': tr('هدف تجريبي', 'Test target')};
+
+  @override
+  void initState() {
+    super.initState();
+    shots.addListener(shot);
+    widget.link?.listener = message;
+    widget.camera.startImageStream(look).catchError((Object _) {
+      if (mounted) setState(() => broken = true);
+    });
+  }
+
+  void say(String text, Color color, [int seconds = 2]) {
+    hiding?.cancel();
+    setState(() {
+      notice = text;
+      noticeColor = color;
+    });
+    hiding = Timer(Duration(seconds: seconds), () => setState(() => notice = ''));
+  }
+
+  void message(String event, Map<String, dynamic> data) {
+    final link = widget.link!;
+    if (!mounted || data['to'] != link.me) return;
+    final from = data['from'] as String, amount = data['amount'] as int;
+    final name = link.opponents()[from] ?? '';
+    if (event == 'hit') {
+      if (playerHealth.value == 0) return;
+      damagePlayer(amount);
+      HapticFeedback.heavyImpact();
+      say('${tr('أصابك', 'Hit by')} $name  -$amount', Colors.redAccent);
+      link.send('took',
+          {'to': from, 'from': link.me, 'amount': amount, 'dead': playerHealth.value == 0});
+    } else if (event == 'took') {
+      say(
+          data['dead'] == true
+              ? '${tr('هزمت', 'You defeated')} $name'
+              : '${tr('أصبت', 'You hit')} $name  -$amount',
+          Colors.greenAccent);
+    }
+  }
+
+  // shots of an automatic weapon are added up, a few messages a second
+  void flush() {
+    final link = widget.link!;
+    pending.forEach(
+        (to, amount) => link.send('hit', {'to': to, 'from': link.me, 'amount': amount}));
+    pending.clear();
+    sending = null;
+  }
+
+  Future<void> look(CameraImage image) async {
+    if (working || closed || menuOpen.value || screen == Size.zero || now - checked < _every) return;
+    working = true;
+    checked = now;
+    final taken = checked;
+    try {
+      final c = widget.camera;
+      final held = c.value.deviceOrientation == DeviceOrientation.landscapeRight ? 270 : 90;
+      final turn = Platform.isAndroid ? (c.description.sensorOrientation - held + 360) % 360 : 0;
+      final size = Size(image.width.toDouble(), image.height.toDouble());
+      final poses = await detector.processImage(InputImage.fromBytes(
+          bytes: image.planes.first.bytes,
+          metadata: InputImageMetadata(
+              size: size,
+              rotation: InputImageRotationValue.fromRawValue(turn)!,
+              format: Platform.isAndroid ? InputImageFormat.nv21 : InputImageFormat.bgra8888,
+              bytesPerRow: image.planes.first.bytesPerRow)));
+      if (!mounted || closed) return;
+      final points = <String, Point<double>>{
+        if (poses.isNotEmpty)
+          for (final p in poses.first.landmarks.values)
+            if (p.likelihood > .6) p.type.name: Point(p.x, p.y)
+      };
+      // the camera picture covers the screen; move each point onto it
+      final picture = turn == 90 || turn == 270 ? size.flipped : size;
+      final s = max(screen.width / picture.width, screen.height / picture.height);
+      final found = points.map((k, p) => MapEntry(
+          k,
+          Point((p.x - picture.width / 2) * s + screen.width / 2,
+              (p.y - picture.height / 2) * s + screen.height / 2)));
+      final colours = _lookOf(image, turn, points);
+      String? scanned;
+      setState(() => scanned = targets.update(found, colours, aim, opponents.keys, now));
+      if (scanned != null) identified(scanned!);
+      warnIfAlike();
+      onTarget.value = targets.under(aim, now);
+      queue.confirm(onTarget.value, taken).forEach(hit);
+    } catch (_) {
+      // one bad picture is skipped; the next one is tried
+    } finally {
+      working = false;
+    }
+  }
+
+  void identified(String id) {
+    HapticFeedback.heavyImpact();
+    say('${tr('تم تحديد الهدف', 'Target identified')}  ${opponents[id] ?? ''}', Colors.cyanAccent);
+  }
+
+  void shot() {
+    final id = targets.under(aim, now);
+    if (id == null) return;
+    queue.fire(id, shots.damage, now);
+  }
+
+  // a shot that the next picture agreed with
+  void hit(String id, int amount) {
+    HapticFeedback.mediumImpact();
+    if (widget.link == null) {
+      say('${tr('أصبت', 'You hit')} ${opponents[id]}  -$amount', Colors.greenAccent);
+      return;
+    }
+    pending[id] = (pending[id] ?? 0) + amount;
+    sending ??= Timer(const Duration(milliseconds: 200), flush);
+  }
+
+  void warnIfAlike() {
+    if (!targets.clash) return;
+    targets.clash = false;
+    onTarget.value = null;
+    say(
+        tr('لا يمكن التفريق بين الأهداف، البسوا ملابس مختلفة',
+            'Cannot tell the targets apart. Wear different clothes'),
+        Colors.orangeAccent,
+        5);
+  }
+
+  // offered when a recognised person may be another player dressed the same
+  Widget another() => GestureDetector(
+      onTap: () {
+        setState(targets.notThem);
+        warnIfAlike();
+      },
+      child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+          decoration: BoxDecoration(
+              color: const Color(0x99000000),
+              border: Border.all(color: Colors.orangeAccent, width: 1.5),
+              borderRadius: BorderRadius.circular(12)),
+          child: label(tr('هذا لاعب آخر', 'This is another player'), Colors.white, 14)));
+
+  @override
+  void dispose() {
+    closed = true;
+    shots.removeListener(shot);
+    widget.link?.listener = null;
+    sending?.cancel();
+    hiding?.cancel();
+    detector.close();
+    onTarget.dispose();
+    super.dispose();
+  }
+
+  Widget label(String text, Color color, [double size = 18]) => Text(text,
+      style: TextStyle(
+          color: color,
+          fontSize: size,
+          fontWeight: FontWeight.w900,
+          decoration: TextDecoration.none,
+          shadows: const [Shadow(color: Colors.black, blurRadius: 4)]));
+
+  // with two opponents, the shooter says which one was just scanned
+  Widget who() => Row(mainAxisSize: MainAxisSize.min, children: [
+        for (final p in opponents.entries)
+          if (!targets.saved.containsKey(p.key))
+            GestureDetector(
+                onTap: () {
+                  var kept = false;
+                  setState(() => kept = targets.name(p.key));
+                  if (kept) identified(p.key);
+                  warnIfAlike();
+                },
+                child: Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                    decoration: BoxDecoration(
+                        color: const Color(0xCC000000),
+                        border: Border.all(color: Colors.cyanAccent, width: 2),
+                        borderRadius: BorderRadius.circular(14)),
+                    child: label(p.value, Colors.white))),
+      ]);
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (_, box) {
+        screen = box.biggest;
+        return Stack(fit: StackFit.expand, children: [
+          if (targets.scan > 0 && targets.visible(now))
+            IgnorePointer(child: CustomPaint(painter: _Frame(targets.body, targets.scan))),
+          Positioned(
+              left: 0,
+              right: 0,
+              top: screen.height * .2,
+              child: IgnorePointer(
+                  child: Center(
+                      child: broken
+                          ? label(tr('تعذر تشغيل التعرف', 'Recognition unavailable'), Colors.white)
+                          : targets.scan > 0
+                              ? label('${tr('جارٍ المسح', 'Scanning')} ${(targets.scan * 100).round()}%',
+                                  Colors.cyanAccent)
+                              : label(notice, noticeColor, 22)))),
+          if (targets.waiting != null)
+            Positioned(left: 0, right: 0, top: screen.height * .28, child: Center(child: who())),
+          IgnorePointer(child: DamageNumbers(onTarget)),
+          if (targets.current != null && opponents.keys.any((k) => !targets.saved.containsKey(k)))
+            Positioned(left: 0, right: 0, top: screen.height * .12, child: Center(child: another())),
+        ]);
+      });
+}
+
+// Four corners around the body and a line sweeping down it, only while scanning.
+class _Frame extends CustomPainter {
+  _Frame(this.body, this.scan);
+  final Body body;
+  final double scan;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (body.isEmpty) return;
+    var box = Rect.fromCircle(center: Offset(body.values.first.x, body.values.first.y), radius: 1);
+    for (final p in body.values) {
+      box = box.expandToInclude(Rect.fromLTWH(p.x, p.y, 0, 0));
+    }
+    box = box.inflate(18);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5
+      ..color = const Color(0xFF18FFFF);
+    final c = min(box.shortestSide * .25, 26.0);
+    for (final (corner, x, y) in [
+      (box.topLeft, c, c),
+      (box.topRight, -c, c),
+      (box.bottomLeft, c, -c),
+      (box.bottomRight, -c, -c),
+    ]) {
+      canvas.drawLine(corner, corner + Offset(x, 0), paint);
+      canvas.drawLine(corner, corner + Offset(0, y), paint);
+    }
+    // the sweep is left out on low quality
+    if (settings.quality != 'منخفضة') {
+      final y = box.top + box.height * ((scan * 2) % 1);
+      canvas.drawLine(Offset(box.left, y), Offset(box.right, y), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Frame old) => old.body != body || old.scan != scan;
+}

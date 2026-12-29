@@ -17,10 +17,10 @@ jobs:
           import re
           p = 'ios/Podfile'
           s = open(p).read()
-          s = re.sub(r"#?\s*platform :ios, '[\d.]+'", "\nplatform :ios, '15.0'", s, count=1)
+          s = re.sub(r"#?\s*platform :ios, '[\d.]+'", "\nplatform :ios, '15.5'", s, count=1)
           extra = """
               target.build_configurations.each do |c|
-                c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+                c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.5'
                 c.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] ||= ['$(inherited)', 'PERMISSION_CAMERA=1']
               end"""
           mark = 'flutter_additional_ios_build_settings(target)'
@@ -28,7 +28,7 @@ jobs:
               s = s.replace(mark, mark + extra)
           open(p, 'w').write(s)
           PY
-          sed -i '' -E 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/Runner.xcodeproj/project.pbxproj
+          sed -i '' -E 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;/IPHONEOS_DEPLOYMENT_TARGET = 15.5;/g' ios/Runner.xcodeproj/project.pbxproj
           /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string Camera for AR" ios/Runner/Info.plist || true
       - run: flutter build ios --release --no-codesign -t lib/ar_test.dart
       - run: |

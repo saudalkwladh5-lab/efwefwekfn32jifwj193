@@ -1,14 +1,18 @@
+import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:material_ui/material_ui.dart';
 import 'crosshair.dart';
 import 'hud.dart';
+import 'link.dart';
 import 'settings.dart';
+import 'target.dart';
 import 'weapon.dart';
 
 // Temporary: enter a match alone to try it, until phones can be linked.
 // The real room through the camera, the weapon and the same white circle as solo.
 class TestMatch extends StatefulWidget {
-  const TestMatch({super.key});
+  const TestMatch({super.key, this.link});
+  final MatchLink? link;
   @override
   State<TestMatch> createState() => _TestMatchState();
 }
@@ -30,7 +34,9 @@ class _TestMatchState extends State<TestMatch> {
           (c) => c.lensDirection == CameraLensDirection.back,
           orElse: () => all.first);
       final controller =
-          CameraController(back, ResolutionPreset.high, enableAudio: false);
+          CameraController(back, cameraQuality,
+          enableAudio: false,
+          imageFormatGroup: Platform.isAndroid ? ImageFormatGroup.nv21 : ImageFormatGroup.bgra8888);
       await controller.initialize();
       if (!mounted) {
         await controller.dispose();
@@ -64,6 +70,7 @@ class _TestMatchState extends State<TestMatch> {
                     child: CameraPreview(preview))),
             const WeaponLayer(),
             const IgnorePointer(child: CustomPaint(painter: Crosshair())),
+            TargetLayer(preview, link: widget.link),
           ],
           if (failed)
             Center(
