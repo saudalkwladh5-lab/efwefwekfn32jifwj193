@@ -62,6 +62,24 @@ Future<void> refreshCoins() async {
   } catch (_) {}
 }
 
+/// Asks the server for the PA of a finished match and returns what was added.
+/// The same id is sent again after a lost connection, so it is paid only once.
+Future<int> claimMatchReward(bool won) async {
+  if (_db.auth.currentUser == null) return 0;
+  final match = _uuid();
+  for (var attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0) await Future.delayed(Duration(seconds: 2 * attempt));
+    try {
+      final r = await _db.rpc('claim_match_reward',
+          params: {'p_match': match, 'p_won': won}).timeout(const Duration(seconds: 8));
+      if (r['ok'] != true) return 0;
+      serverCoins.value = r['coins'] as int;
+      return r['amount'] as int;
+    } catch (_) {}
+  }
+  return 0;
+}
+
 String _uuid() {
   final r = Random.secure();
   final b = List.generate(16, (_) => r.nextInt(256));

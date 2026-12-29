@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:material_ui/material_ui.dart';
+import 'account.dart';
 import 'battle.dart';
 import 'crosshair.dart';
 import 'health_bar.dart';
@@ -25,6 +26,7 @@ class TestMatch extends StatefulWidget {
 class _TestMatchState extends State<TestMatch> {
   CameraController? camera;
   bool failed = false, over = false;
+  int reward = 0; // PA the server added for this match
   late final Battle? battle =
       widget.link == null ? null : Battle(widget.link!.opponents().keys);
   Timer? watching, ending;
@@ -64,9 +66,15 @@ class _TestMatchState extends State<TestMatch> {
   }
 
   // a short moment so the last answers arrive, then the results
-  void finish() => ending ??= Timer(const Duration(milliseconds: 1400), () {
-        if (mounted) setState(() => over = true);
-      });
+  void finish() {
+    if (ending != null) return; // once per match
+    ending = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => over = true);
+    });
+    claimMatchReward(battle!.won!).then((added) {
+      if (mounted) setState(() => reward = added);
+    });
+  }
 
   Future<void> openCamera() async {
     try {
@@ -111,6 +119,7 @@ class _TestMatchState extends State<TestMatch> {
         ResultsScreen(
             won: battle!.won!,
             damage: battle!.damage,
+            coins: reward,
             onContinue: () => Navigator.pop(context)),
         const UnlockNotice(),
       ]));
