@@ -520,7 +520,7 @@ class _WeaponLayerState extends State<WeaponLayer>
     final image = fireFrame ?? aimFrame ?? frame;
     Widget picture = image == null
         ? const SizedBox.shrink()
-        : RawImage(image: image, fit: BoxFit.fill, filterQuality: FilterQuality.medium);
+        : RawImage(image: image, fit: BoxFit.fill, filterQuality: FilterQuality.low);
     // the place at the hip, and the place behind the sight: the video in the middle of
     // the screen, where its red dot (636, 360) is the middle of the screen
     final hip = Rect.fromLTWH(
