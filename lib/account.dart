@@ -42,11 +42,14 @@ const _iosClient = '32935430081-tiapa0djdfl82r6ctq4pvgt5m27dh4jl.apps.googleuser
 String signInError = '';
 Future<void>? _googleReady;
 
-/// Google's own sign-in on the iPhone: the player never leaves the game
+/// Google's own sign-in: the player never leaves the game
 Future<bool> _signInNative() async {
   try {
     final google = GoogleSignIn.instance;
-    await (_googleReady ??= google.initialize(clientId: _iosClient, serverClientId: _webClient));
+    // Android is recognised by its package name and signing key, not by an id here
+    await (_googleReady ??= google.initialize(
+        clientId: defaultTargetPlatform == TargetPlatform.iOS ? _iosClient : null,
+        serverClientId: _webClient));
     final user = await google.authenticate();
     final idToken = user.authentication.idToken;
     if (idToken == null) throw 'Google returned no id token';
@@ -57,8 +60,10 @@ Future<bool> _signInNative() async {
         provider: OAuthProvider.google, idToken: idToken, accessToken: access.accessToken);
     return true;
   } on GoogleSignInException catch (e) {
-    // closing Google's window is not an error
-    if (e.code == GoogleSignInExceptionCode.canceled) return true;
+    // closing Google's window is not an error. Android also says "canceled"
+    // when the app is not registered, so there the reason is shown
+    if (e.code == GoogleSignInExceptionCode.canceled &&
+        defaultTargetPlatform == TargetPlatform.iOS) return true;
     signInError = '${e.code.name} ${e.description ?? ''}';
   } catch (e) {
     signInError = '$e';
@@ -66,10 +71,11 @@ Future<bool> _signInNative() async {
   return false;
 }
 
-/// Android still uses Google's web page, until it has its own client
+/// native on phones, Google's web page anywhere else
 Future<bool> signInGoogle() async {
   signInError = '';
-  if (defaultTargetPlatform == TargetPlatform.iOS) return _signInNative();
+  if (defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.android) return _signInNative();
   try {
     return await _db.auth.signInWithOAuth(OAuthProvider.google,
         redirectTo: 'phantomar://login',
