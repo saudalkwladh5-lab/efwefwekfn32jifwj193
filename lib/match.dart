@@ -105,7 +105,8 @@ class _TestMatchState extends State<TestMatch> {
       final side = controller.value.deviceOrientation == DeviceOrientation.landscapeRight
           ? DeviceOrientation.landscapeRight
           : DeviceOrientation.landscapeLeft;
-      try {
+      // iPhone: the picture turns with the phone by itself; locking a guessed side flips it
+      if (!Platform.isIOS) try {
         await SystemChrome.setPreferredOrientations([side]);
         await controller.lockCaptureOrientation(side);
       } catch (_) {}
