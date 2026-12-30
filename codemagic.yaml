@@ -4,12 +4,33 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 60
     environment:
-      flutter: stable
+      flutter: 3.50.4
       xcode: latest
       cocoapods: default
     scripts:
-      - flutter pub get
-      - flutter build ios --release --no-codesign
+      - |
+        set -e
+        flutter config --no-enable-swift-package-manager
+        flutter pub get
+        cp -n $FLUTTER_ROOT/packages/flutter_tools/templates/cocoapods/Podfile-ios ios/Podfile || true
+        python3 - <<'PY'
+        import re
+        p = 'ios/Podfile'
+        s = open(p).read()
+        s = re.sub(r"#?\s*platform :ios, '[\d.]+'", "\nplatform :ios, '15.5'", s, count=1)
+        extra = """
+            target.build_configurations.each do |c|
+              c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.5'
+              c.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] ||= ['$(inherited)', 'PERMISSION_CAMERA=1']
+            end"""
+        mark = 'flutter_additional_ios_build_settings(target)'
+        if 'PERMISSION_CAMERA' not in s:
+            s = s.replace(mark, mark + extra)
+        open(p, 'w').write(s)
+        PY
+        sed -i '' -E 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;/IPHONEOS_DEPLOYMENT_TARGET = 15.5;/g' ios/Runner.xcodeproj/project.pbxproj
+        /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string Camera for AR" ios/Runner/Info.plist || true
+      - flutter build ios --release --no-codesign -t lib/ar_test.dart
       - |
         mkdir Payload
         cp -r build/ios/iphoneos/Runner.app Payload/
