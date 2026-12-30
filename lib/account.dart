@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:math';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,6 +45,10 @@ const _iosClient = '32935430081-tiapa0djdfl82r6ctq4pvgt5m27dh4jl.apps.googleuser
 String signInError = '';
 Future<void>? _googleReady;
 
+// Google gets the hash and Supabase gets the original, so it can check the token
+final String _nonce =
+    base64UrlEncode(List.generate(32, (_) => Random.secure().nextInt(256)));
+
 /// Google's own sign-in: the player never leaves the game
 Future<bool> _signInNative() async {
   try {
@@ -50,7 +56,8 @@ Future<bool> _signInNative() async {
     // Android is recognised by its package name and signing key, not by an id here
     await (_googleReady ??= google.initialize(
         clientId: defaultTargetPlatform == TargetPlatform.iOS ? _iosClient : null,
-        serverClientId: _webClient));
+        serverClientId: _webClient,
+        nonce: sha256.convert(utf8.encode(_nonce)).toString()));
     final user = await google.authenticate();
     final idToken = user.authentication.idToken;
     if (idToken == null) throw 'Google returned no id token';
@@ -58,7 +65,9 @@ Future<bool> _signInNative() async {
     final access = await user.authorizationClient.authorizationForScopes(scopes) ??
         await user.authorizationClient.authorizeScopes(scopes);
     await _db.auth.signInWithIdToken(
-        provider: OAuthProvider.google, idToken: idToken, accessToken: access.accessToken);
+        provider: OAuthProvider.google, idToken: idToken,
+        accessToken: access.accessToken,
+        nonce: _nonce);
     return true;
   } on GoogleSignInException catch (e) {
     // closing Google's window is not an error. Android also says "canceled"

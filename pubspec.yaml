@@ -40,6 +40,7 @@ dependencies:
   google_mlkit_commons: any
   sensors_plus: '>=6.0.0 <8.0.0'
   google_sign_in: ^7.2.0
+  crypto: ^3.0.0
   tflite_flutter: ^0.12.1
   shared_preferences: ^2.5.6
   ar_flutter_plugin_plus: ^1.1.3
