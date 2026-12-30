@@ -72,7 +72,7 @@ class Home extends StatelessWidget {
                                   tap(1045, 0, 1200, 117, rewards),
                                   tap(0, 772, 532, 898, rewards),
                                   at(1573, 27, 1642, 95, const GearButton()),
-                                  tap(20, 245, 545, 693, () => _go(context, Quiet(child: Builder(builder: solo)))),
+                                  tap(20, 245, 545, 693, () => _say(context, 'SOLO', const Text('COMING SOON'))),
                                   at(520, 261, 1101, 730, FfaMenu(
                                       join: () => openJoin(context),
                                       create: () => openCreate(context))),
