@@ -1,4 +1,5 @@
-﻿import 'dart:math';
+import 'splash.dart';
+import 'dart:math';
 import 'package:camera/camera.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -12,7 +13,7 @@ Future<void> main() async {
   await SystemChrome.setPreferredOrientations(
       [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-  runApp(const MaterialApp(debugShowCheckedModeBanner: false, home: Game()));
+  runApp(SplashGate(child: const MaterialApp(debugShowCheckedModeBanner: false, home: Game())));
 }
 
 class Game extends StatefulWidget {
