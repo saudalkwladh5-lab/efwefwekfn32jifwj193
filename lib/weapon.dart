@@ -70,6 +70,24 @@ class _WeaponLayerState extends State<WeaponLayer>
   // time of one picture of the reload; the SCAR follows its video, 24 pictures a second
   Duration get reloadStep => Duration(microseconds: rifle ? 83333 : 54000);
   late int ammo = magazine;
+  // one more full magazine; after it only the ammunition store gives ammo
+  int spare = 1;
+  void tellNeed() => needAmmo.value = ammo == 0 && spare == 0;
+
+  // the player reached the ammunition store
+  void takeBox() {
+    if (busy || !reloadReady) return; // the camera asks again in a moment
+    HapticFeedback.heavyImpact();
+    pickedUp.value++;
+    pickup.play(AssetSource('sfx/pickup.wav'), ctx: mix).catchError((Object e) => debugPrint('sound: $e'));
+    if (ammo == magazine) {
+      setState(() => spare = 1);
+      tellNeed();
+    } else {
+      spare = 2; // one goes into the weapon now
+      reload();
+    }
+  }
   bool busy = false, flash = false;
   Timer? flashOff;
   // the short shake after a shot
@@ -77,6 +95,7 @@ class _WeaponLayerState extends State<WeaponLayer>
       AnimationController(vsync: this, duration: const Duration(milliseconds: 220));
   // the dry click of an empty weapon, and the golden glow that asks for a reload
   final clickPlayer = AudioPlayer();
+  final pickup = AudioPlayer();
   String? clickSound;
   late final glow =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 600));
@@ -100,6 +119,8 @@ class _WeaponLayerState extends State<WeaponLayer>
     super.initState();
     menuOpen.value = false;
     controls.load();
+    needAmmo.value = false;
+    resupply.addListener(takeBox);
     // let the sounds play over each other
     AudioPlayer.global.setAudioContext(mix);
     sound.setAudioContext(mix);
@@ -344,6 +365,7 @@ class _WeaponLayerState extends State<WeaponLayer>
         ammo--;
         flash = !auto && !sighted;
       });
+      tellNeed();
       if (auto) {
         // the kick and the flash are in the video, so the next shot comes when it ends
         await shot(fired == 1);
@@ -379,7 +401,7 @@ class _WeaponLayerState extends State<WeaponLayer>
 
   // the gauge glows only while the weapon is empty
   void pulse() {
-    if (ammo == 0 && !reloading) {
+    if (ammo == 0 && spare > 0 && !reloading) {
       glow.repeat(reverse: true);
     } else {
       glow.stop();
@@ -388,6 +410,11 @@ class _WeaponLayerState extends State<WeaponLayer>
 
   Future<void> reload() async {
     if (busy || !reloadReady || ammo == magazine) return;
+    if (spare == 0) {
+      HapticFeedback.selectionClick();
+      play(clickPlayer, clickSound);
+      return;
+    }
     busy = true;
     // the weapon comes down from the eye before it is reloaded
     await aim(false);
@@ -403,12 +430,17 @@ class _WeaponLayerState extends State<WeaponLayer>
     setState(() {
       reloading = false;
       ammo = magazine;
+      spare--;
     });
+    tellNeed();
+    pulse();
   }
 
   @override
   void dispose() {
     scoped.value = false;
+    resupply.removeListener(takeBox);
+    pickup.dispose();
     flashOff?.cancel();
     shake.dispose();
     glow.dispose();
@@ -457,15 +489,23 @@ class _WeaponLayerState extends State<WeaponLayer>
                 textDirection: TextDirection.ltr,
                 style: TextStyle(
                     color: ammo <= magazine ~/ 4 ? const Color(0xFFFF4040) : Colors.white,
-                    fontSize: 14,
+                    fontSize: rifle ? 14 : 22,
                     fontWeight: FontWeight.w800,
+                    decoration: TextDecoration.none,
+                    shadows: const [Shadow(color: Colors.black, blurRadius: 4)])),
+            Text('x$spare',
+                textDirection: TextDirection.ltr,
+                style: TextStyle(
+                    color: spare == 0 ? const Color(0xFFFF4040) : const Color(0xFFFFD36A),
+                    fontSize: rifle ? 12 : 16,
+                    fontWeight: FontWeight.w900,
                     decoration: TextDecoration.none,
                     shadows: const [Shadow(color: Colors.black, blurRadius: 4)])),
             const SizedBox(height: 3),
             AnimatedBuilder(
                 animation: glow,
                 child: CustomPaint(
-                    size: Size(16, magazine * 4.0 - 1),
+                    size: rifle ? Size(16, magazine * 4.0 - 1) : Size(32, magazine * 8.0 - 2),
                     painter: _Rounds(ammo, magazine)),
                 builder: (_, rounds) {
                   final empty = ammo == 0 && !reloading;
@@ -494,7 +534,7 @@ class _WeaponLayerState extends State<WeaponLayer>
           ])));
 
   Widget placed(Size screen, String name, Widget button) {
-    final home = controlHomes[name]!;
+    final home = homeOf(name, screen);
     return ListenableBuilder(
         listenable: controls,
         child: button,
@@ -676,11 +716,14 @@ class _WeaponLayerState extends State<WeaponLayer>
             top: screen.height / 2 + 24,
             left: 0,
             right: 0,
-            child: const IgnorePointer(
-                child: Text('NO AMMO',
+            child: IgnorePointer(
+                child: Text(
+                    spare == 0
+                        ? tr('نفدت الذخيرة! اذهب إلى مخزن الذخيرة', 'No ammo! Go to the ammo store')
+                        : 'NO AMMO',
                     textAlign: TextAlign.center,
-                    textDirection: TextDirection.ltr,
-                    style: TextStyle(
+                    textDirection: spare == 0 && settings.rtl ? TextDirection.rtl : TextDirection.ltr,
+                    style: const TextStyle(
                         color: Color(0xFFFF2A1F),
                         fontSize: 13,
                         fontWeight: FontWeight.w900,
@@ -819,6 +862,9 @@ class _Rounds extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    // drawn 16 wide, then made as big as the space given
+    final k = size.width / 16;
+    canvas.scale(k);
     for (var i = 0; i < all; i++) {
       final paint = Paint()
         ..color = i >= all - left ? const Color(0xFFFFD36A) : const Color(0x40FFFFFF);
@@ -830,7 +876,7 @@ class _Rounds extends CustomPainter {
             ..quadraticBezierTo(1, y + 3, 6, y + 3)
             ..close(),
           paint);
-      canvas.drawRect(Rect.fromLTWH(6.5, y, size.width - 6.5, 3), paint);
+      canvas.drawRect(Rect.fromLTWH(6.5, y, 9.5, 3), paint);
     }
   }
 

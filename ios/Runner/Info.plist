@@ -83,5 +83,7 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+<key>NSMotionUsageDescription</key>
+<string>Used to find the ammo store as you move.</string>
 </dict>
 </plist>

@@ -1,5 +1,9 @@
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'music.dart';
+import 'settings.dart';
 
 // The end of a match: the victory or the defeat picture, the real numbers written
 // into it, a pulsing light on the title and a living CONTINUE button.
@@ -17,9 +21,10 @@ Path _hexagon(Rect r) => Path()
 
 class ResultsScreen extends StatefulWidget {
   const ResultsScreen(
-      {super.key, required this.won, required this.damage, this.coins = 0, required this.onContinue});
+      {super.key, required this.won, required this.damage, this.coins = 0, this.note = '', required this.onContinue});
   final bool won;
   final int damage, coins;
+  final String note; // why no PA was added
   final VoidCallback onContinue;
   @override
   State<ResultsScreen> createState() => _ResultsState();
@@ -33,10 +38,47 @@ class _ResultsState extends State<ResultsScreen> with TickerProviderStateMixin {
       AnimationController(vsync: this, duration: const Duration(milliseconds: 2400))..repeat();
   bool down = false, over = false, gone = false;
 
+  final player = AudioPlayer();
+  late final Future<void> started;
+
+  // the victory song repeats while this window is open; the defeat sound plays once
+  Future<void> start() async {
+    try {
+      await player.setReleaseMode(widget.won ? ReleaseMode.loop : ReleaseMode.stop);
+      await player.play(AssetSource('sfx/${widget.won ? 'victory' : 'defeat'}.mp3'),
+          volume: settings.music);
+    } catch (e) {
+      debugPrint('sound: $e');
+    }
+  }
+
+  // the sound leaves gently, over a second and a half, after the window has closed
+  static Future<void> fadeOut(AudioPlayer player, double from) async {
+    try {
+      for (var i = 29; i >= 0; i--) {
+        await player.setVolume(from * i / 30);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    } catch (_) {
+    } finally {
+      await player.dispose();
+      musicHold.value--; // the menu music may return now
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    musicHold.value++;
+    started = start();
+  }
+
   String get picture => 'assets/results/${widget.won ? 'victory' : 'defeat'}.png';
 
   @override
   void dispose() {
+    final level = settings.music;
+    started.then((_) => fadeOut(player, level));
     pulse.dispose();
     sweep.dispose();
     super.dispose();
@@ -90,6 +132,22 @@ class _ResultsState extends State<ResultsScreen> with TickerProviderStateMixin {
                                   fit: BoxFit.fill))),
                       number(won ? 930 : 940, won ? 431 : 430, '+ ${widget.damage}', 72),
                       number(won ? 933 : 942, won ? 526 : 525, '+ ${widget.coins}', 72),
+                      if (widget.note.isNotEmpty)
+                        Positioned(
+                            left: 1200,
+                            top: 470,
+                            width: 440,
+                            height: 120,
+                            child: Center(
+                                child: Text(widget.note,
+                                    textAlign: TextAlign.center,
+                                    textDirection:
+                                        settings.rtl ? TextDirection.rtl : TextDirection.ltr,
+                                    style: const TextStyle(
+                                        color: Color(0xFFFFD36A),
+                                        fontSize: 30,
+                                        fontWeight: FontWeight.w800,
+                                        decoration: TextDecoration.none)))),
                       number(won ? 843 : 840, 707, '${widget.damage}', 48),
                       // the button of the picture itself, pressed and lit
                       Positioned.fill(

@@ -185,12 +185,7 @@ class _GearButtonState extends State<GearButton> with SingleTickerProviderStateM
               child: Image.asset('assets/ui/gear.png', width: 48, height: 48))));
 }
 
-// outlines of the two panels, in the pixels of the pictures
-const _mainEdge = [
-  Offset(75, 140), Offset(135, 80), Offset(492, 80), Offset(540, 22), Offset(1140, 22), Offset(1185, 75), //
-  Offset(1390, 80), Offset(1455, 137), Offset(1565, 137), Offset(1600, 175), Offset(1600, 835),
-  Offset(1545, 893), Offset(130, 893), Offset(73, 835),
-];
+// the outline of the questions panel, in the pixels of its picture
 const _faqEdge = [
   Offset(72, 140), Offset(128, 83), Offset(428, 86), Offset(478, 32), Offset(1196, 32), Offset(1248, 86), //
   Offset(1442, 90), Offset(1502, 150), Offset(1566, 150), Offset(1600, 185), Offset(1600, 840),
@@ -278,7 +273,7 @@ class _SettingsScreenState extends State<_SettingsScreen> with TickerProviderSta
     }
   }
 
-  void _slide(double x) => settings.set(music: ((x - 18) / 660).clamp(0.0, 1.0));
+  void _slide(double x) => settings.set(music: ((x - 26) / 650).clamp(0.0, 1.0));
 
   Widget _edge(List<Offset> points) =>
       IgnorePointer(child: RepaintBoundary(child: CustomPaint(painter: _Light(_light, points))));
@@ -288,39 +283,41 @@ class _SettingsScreenState extends State<_SettingsScreen> with TickerProviderSta
       height: 941,
       child: Stack(children: [
         Positioned.fill(child: Image.asset('assets/ui/settings.jpg', fit: BoxFit.fill)),
-        Positioned.fill(child: _edge(_mainEdge)),
         // music: empty track, the filled bar cut to the value, then the knob
         _at(
-            348,
-            323,
-            660,
+            356,
+            332,
+            650,
             37,
             DecoratedBox(
                 decoration: BoxDecoration(
-                    color: const Color(0xFF02041A),
+                    color: const Color(0xFF02102E),
                     borderRadius: BorderRadius.circular(19),
-                    border: Border.all(color: const Color(0xFF2F9BFF), width: 2)))),
+                    border: Border.all(color: const Color(0xFF1E5AAE), width: 3)))),
         _at(
-            348,
-            323,
-            660 * settings.music,
+            356,
+            332,
+            650 * settings.music,
             37,
-            ClipRRect(
-                borderRadius: BorderRadius.circular(19),
-                child: const DecoratedBox(
-                    decoration: BoxDecoration(
-                        gradient: LinearGradient(colors: [Color(0xFFFF12F5), Color(0xFF10D8FF)]))))),
+            DecoratedBox(
+                decoration: BoxDecoration(
+                    color: const Color(0xFF3299F5), borderRadius: BorderRadius.circular(19)))),
         _at(
-            348 + 660 * settings.music - 45,
-            297,
-            90,
-            90,
+            356 + 650 * settings.music - 39,
+            311,
+            78,
+            78,
             AnimatedScale(
                 scale: _dragging ? 1.35 : 1,
                 duration: const Duration(milliseconds: 120),
-                child: Image.asset('assets/ui/knob.png'))),
+                child: const DecoratedBox(
+                    decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white,
+                        border: Border.fromBorderSide(
+                            BorderSide(color: Color(0xFF2489EC), width: 14)))))),
         _at(
-              348 + 660 * settings.music - 65,
+              356 + 650 * settings.music - 65,
               232,
               130,
               62,
@@ -329,10 +326,10 @@ class _SettingsScreenState extends State<_SettingsScreen> with TickerProviderSta
                       opacity: _dragging ? 1 : 0,
                       child: DecoratedBox(
                       decoration: BoxDecoration(
-                          color: const Color(0xF20A0A2A),
+                          color: const Color(0xF2021A48),
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFF27D9FF), width: 2),
-                          boxShadow: const [BoxShadow(color: Color(0x9927D9FF), blurRadius: 16)]),
+                          border: Border.all(color: const Color(0xFF3299F5), width: 2),
+                          boxShadow: const [BoxShadow(color: Color(0x993299F5), blurRadius: 16)]),
                       child: Center(child: Text('${(settings.music * 100).round()}%', style: _style.copyWith(fontSize: 34))))))),
         _at(
             330,
@@ -348,7 +345,7 @@ class _SettingsScreenState extends State<_SettingsScreen> with TickerProviderSta
                 onHorizontalDragUpdate: (d) => _slide(d.localPosition.dx),
                 onHorizontalDragEnd: (_) => _drag(false),
                 onHorizontalDragCancel: () => _drag(false))),
-        _at(157, 292, 1357, 100, const _Flash(child: SizedBox.expand())),
+        _at(166, 302, 1346, 98, const _Flash(child: SizedBox.expand())),
         // the licence of the weapon model asks for this line
         _at(
             336,
@@ -359,34 +356,32 @@ class _SettingsScreenState extends State<_SettingsScreen> with TickerProviderSta
                 child: Text('"animated pistol" by DJMaesen, CC BY 4.0, modified',
                     textDirection: TextDirection.ltr,
                     style: TextStyle(color: Colors.white70, fontSize: 24, decoration: TextDecoration.none)))),
-        _at(330, 430, 300, 50, _ar(_qualityName(settings.quality), 40)),
-        _at(330, 538, 300, 50, _ar(settings.language, 40)),
+        _at(333, 438, 300, 50, _ar(_qualityName(settings.quality), 44)),
+        _at(333, 543, 300, 50, _ar(settings.language, 44)),
         ..._words(),
-        for (final top in const [424.0, 532.0])
-          _at(655, top, 76, 62, const Icon(Icons.arrow_drop_down, color: Colors.white, size: 70)),
-        _row(157, 168, 1357, 104, () => Navigator.push(
+        _row(166, 182, 1346, 104, () => Navigator.push(
             context, MaterialPageRoute<void>(builder: (_) => const ControlsEditor()))),
-        _row(157, 409, 596, 92, () => setState(() => _list = 'quality')),
-        _row(157, 519, 596, 88, () {
+        _row(166, 418, 590, 88, () => setState(() => _list = 'quality')),
+        _row(166, 524, 590, 88, () {
           _picker.value = 1;
           setState(() {
             _query = '';
             _list = 'language';
           });
         }),
-        _row(157, 632, 1357, 92, () {
+        _row(166, 638, 1346, 89, () {
           // wait a moment so the flash is seen
           Future.delayed(const Duration(milliseconds: 180), () {
             if (mounted) setState(() => _page = _Page.faq);
           });
         }),
-        _row(225, 751, 547, 111, () {
+        _row(233, 754, 540, 110, () {
           settings.set(
               music: Settings.defaultMusic, quality: Settings.defaultQuality, language: Settings.defaultLanguage);
           _say(settings.tr('أعيد التعيين، اضغط حفظ التغييرات', 'Reset done, press Save'));
         }),
-        _row(897, 751, 549, 111, _save),
-        _at(1437, 26, 169, 90, _Spin('x1', _close)),
+        _row(899, 754, 539, 110, _save),
+        _at(1430, 39, 169, 92, _Spin('x_white', _close)),
         if (_list == 'quality') ..._choices(),
         if (_list == 'language')
           Positioned.fill(
@@ -446,16 +441,16 @@ class _SettingsScreenState extends State<_SettingsScreen> with TickerProviderSta
               cursorColor: Colors.white,
               decoration: InputDecoration(
                   filled: true,
-                  fillColor: const Color(0xF20A0A2A),
+                  fillColor: const Color(0xF2021A48),
                   prefixIcon: const Icon(Icons.search, color: Colors.white, size: 44),
                   hintText: '🌐  Search / ابحث',
                   hintStyle: _style.copyWith(fontSize: 34, color: Colors.white54),
                   enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(26),
-                      borderSide: const BorderSide(color: Color(0xFF3FD0FF), width: 3)),
+                      borderSide: const BorderSide(color: Color(0xFF3299F5), width: 3)),
                   focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(26),
-                      borderSide: const BorderSide(color: Color(0xFFD23BFF), width: 4))))),
+                      borderSide: const BorderSide(color: Color(0xFF5AB0FF), width: 4))))),
       for (var i = 0; i < found.length; i++)
         Positioned(
             key: ValueKey(found[i]),
@@ -491,12 +486,12 @@ class _SettingsScreenState extends State<_SettingsScreen> with TickerProviderSta
               gradient: LinearGradient(
                   colors: chosen
                       ? [
-                          Color.lerp(const Color(0xFFB010FF), const Color(0xFF10B8FF), pulse)!,
-                          Color.lerp(const Color(0xFF10B8FF), const Color(0xFFB010FF), pulse)!,
+                          Color.lerp(const Color(0xFF1457B8), const Color(0xFF3299F5), pulse)!,
+                          Color.lerp(const Color(0xFF3299F5), const Color(0xFF1457B8), pulse)!,
                         ]
-                      : const [Color(0xFF1A0540), Color(0xFF041440)]),
-              border: Border.all(color: const Color(0xFF3FD0FF), width: 3),
-              boxShadow: [BoxShadow(color: const Color(0xCC9B4DFF), blurRadius: chosen ? 14 + 26 * pulse : 14)]),
+                      : const [Color(0xFF021A48), Color(0xFF062A66)]),
+              border: Border.all(color: const Color(0xFF3299F5), width: 3),
+              boxShadow: [BoxShadow(color: const Color(0xCC2489EC), blurRadius: chosen ? 14 + 26 * pulse : 14)]),
           child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Center(
@@ -524,15 +519,15 @@ class _SettingsScreenState extends State<_SettingsScreen> with TickerProviderSta
         _at(l, t, w, h, IgnorePointer(child: _ar(settings.tr(ar, en), size, a)));
     const right = Alignment.centerRight;
     return [
-      word(660, 40, 360, 72, 'الإعدادات', 'SETTINGS', 58),
-      word(320, 180, 320, 48, 'إعدادات التحكم', 'Controls', 36, right),
-      word(320, 228, 320, 34, 'تخصيص طريقة التحكم', 'Change how you play', 24, right),
-      word(1060, 318, 325, 50, 'الموسيقى', 'Music', 38, right),
-      word(1000, 430, 385, 50, 'جودة الرسوميات', 'Graphics quality', 38, right),
-      word(1060, 538, 325, 50, 'اللغة', 'Language', 38, right),
-      word(540, 655, 420, 48, 'الأسئلة الشائعة', 'FAQ', 36, right),
-      word(285, 782, 320, 50, 'إعادة تعيين', 'Reset', 36),
-      word(985, 782, 315, 50, 'حفظ التغييرات', 'Save changes', 36),
+      word(660, 58, 360, 76, 'الإعدادات', 'SETTINGS', 60),
+      word(318, 193, 322, 48, 'إعدادات التحكم', 'Controls', 40, right),
+      word(318, 241, 318, 36, 'تخصيص طريقة التحكم', 'Change how you play', 28, right),
+      word(1060, 327, 325, 52, 'الموسيقى', 'Music', 42, right),
+      word(950, 437, 433, 52, 'جودة الرسوميات', 'Graphics quality', 42, right),
+      word(1060, 542, 325, 52, 'اللغة', 'Language', 42, right),
+      word(540, 657, 422, 52, 'الأسئلة الشائعة', 'FAQ', 42, right),
+      word(288, 783, 320, 52, 'إعادة تعيين', 'Reset', 42),
+      word(975, 783, 325, 52, 'حفظ التغييرات', 'Save changes', 42),
     ];
   }
 
@@ -613,10 +608,10 @@ Widget _toast(String text, int number, bool saved) => TweenAnimationBuilder<doub
     builder: (_, v, child) => Transform.translate(offset: Offset(0, 140 * v), child: child),
     child: DecoratedBox(
         decoration: BoxDecoration(
-            color: const Color(0xF20A0A2A),
+            color: const Color(0xF2021A48),
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFF27D9FF), width: 2),
-            boxShadow: const [BoxShadow(color: Color(0x9927D9FF), blurRadius: 22)]),
+            border: Border.all(color: const Color(0xFF3299F5), width: 2),
+            boxShadow: const [BoxShadow(color: Color(0x993299F5), blurRadius: 22)]),
         child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           Flexible(child: _ar(text, 32)),
           if (saved) ...const [
@@ -678,7 +673,7 @@ class _NoResultsState extends State<_NoResults> with SingleTickerProviderStateMi
   Widget build(BuildContext context) => Column(children: [
         AnimatedBuilder(
             animation: _c,
-            child: const Icon(Icons.search_off, color: Color(0xFFFF6FD8), size: 150),
+            child: const Icon(Icons.search_off, color: Color(0xFF5AB0FF), size: 150),
             builder: (_, icon) {
               final k = (_c.value / .45).clamp(0.0, 1.0);
               return Transform.translate(offset: Offset(28 * sin(k * 6 * pi) * (1 - k), 0), child: icon);
@@ -732,7 +727,7 @@ class _Light extends CustomPainter {
       final k = i / (pieces - 1);
       final start = (t.value * line.length + i * length) % line.length;
       final part = line.extractPath(start, min(start + length, line.length));
-      final color = Color.lerp(const Color(0xFFD23BFF), const Color(0xFF27D9FF), k)!;
+      final color = Color.lerp(const Color(0xFF5AB0FF), const Color(0xFF3299F5), k)!;
       final strength = sin(pi * (i + 1) / (pieces + 1));
       final paint = Paint()
         ..style = PaintingStyle.stroke

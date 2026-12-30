@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:material_ui/material_ui.dart';
+import 'settings.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'progress.dart';
 import 'package:url_launcher/url_launcher.dart' show closeInAppWebView;
@@ -104,22 +105,37 @@ Future<void> refreshCoins() async {
   } catch (_) {}
 }
 
-/// Asks the server for the PA of a finished match and returns what was added.
+/// Asks the server for the PA of a finished match: what was added, and why if nothing.
 /// The same id is sent again after a lost connection, so it is paid only once.
-Future<int> claimMatchReward(bool won) async {
-  if (_db.auth.currentUser == null) return 0;
+Future<({int amount, String note})> claimMatchReward(bool won) async {
+  final user = _db.auth.currentUser;
+  if (user == null || user.isAnonymous) {
+    return (
+      amount: 0,
+      note: tr('لن يزيد PA حتى تسجل الدخول بحساب Google', 'Sign in with Google to earn PA')
+    );
+  }
   final match = _uuid();
+  var why = '';
   for (var attempt = 0; attempt < 4; attempt++) {
     if (attempt > 0) await Future.delayed(Duration(seconds: 2 * attempt));
     try {
       final r = await _db.rpc('claim_match_reward',
           params: {'p_match': match, 'p_won': won}).timeout(const Duration(seconds: 8));
-      if (r['ok'] != true) return 0;
+      if (r['ok'] != true) return (amount: 0, note: 'PA: ${r['error']}');
       serverCoins.value = r['coins'] as int;
-      return r['amount'] as int;
-    } catch (_) {}
+      final amount = r['amount'] as int;
+      return (
+        amount: amount,
+        note: amount == 0 ? tr('وصلت الحد اليومي 1000', 'Daily limit of 1000 reached') : ''
+      );
+    } on PostgrestException catch (e) {
+      why = 'PA ${e.code}: ${e.message}';
+    } catch (_) {
+      why = tr('لا يوجد اتصال بالسيرفر', 'No connection to the server');
+    }
   }
-  return 0;
+  return (amount: 0, note: why);
 }
 
 String _uuid() {

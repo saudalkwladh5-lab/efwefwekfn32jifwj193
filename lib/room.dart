@@ -3,14 +3,18 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'glow.dart';
 import 'link.dart';
 import 'match.dart';
 import 'profile.dart';
 import 'settings.dart';
+import 'teams.dart';
+import 'versus.dart';
 
 // A room links up to 3 phones by its code, through Supabase Realtime (nothing is stored).
 class RoomScreen extends StatefulWidget {
-  const RoomScreen(this.code, {super.key, this.host = false, this.size = 3});
+  const RoomScreen(this.code, {super.key, this.host = false, this.size = 3, this.teams});
+  final List<int>? teams; // team sizes, when the host opens a team room
   final String code;
   final bool host;
   final int size;
@@ -23,13 +27,48 @@ class _RoomScreenState extends State<RoomScreen> with SingleTickerProviderStateM
   late final AnimationController pulse;
   final id = '${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(1 << 30)}';
   RealtimeChannel? channel;
-  late final link = MatchLink(
-      id,
-      () => {
-            for (final p in players)
-              if (p['id'] != id) p['id'] as String: p['name'] as String
-          },
-      (event, data) => channel?.sendBroadcastMessage(event: event, payload: data));
+  late final MatchLink link = MatchLink(
+      id, () => others(false), (event, data) => channel?.sendBroadcastMessage(event: event, payload: data))
+    ..mates = () => others(true);
+
+  // team rooms: who was where when the match started, what this phone chose, who asks to swap
+  Map<String, int> fixed = {};
+  int? myTeam;
+  String? asking;
+  int rev = 0;
+  late final joinedAt = DateTime.now().millisecondsSinceEpoch;
+
+  List<int>? get sizes {
+    if (widget.host) return widget.teams;
+    final host = players.where((p) => p['host'] == true).firstOrNull;
+    return (host?['teams'] as List?)?.cast<int>();
+  }
+
+  Map<String, int> get sides => sizes == null ? {} : assignTeams(players, sizes!);
+
+  // in a free-for-all everybody else is an opponent
+  Map<String, String> others(bool mates) {
+    final side = playing ? fixed : sides;
+    return {
+      for (final p in players)
+        if (p['id'] != id && (side.isEmpty ? !mates : (side[p['id']] == side[id]) == mates))
+          p['id'] as String: p['name'] as String
+    };
+  }
+
+  Future<void> announce() async {
+    await channel?.track({
+      'id': id,
+      'name': profile.name.isEmpty ? 'PLAYER' : profile.name,
+      'host': widget.host,
+      'size': size,
+      'teams': widget.teams,
+      'team': myTeam,
+      'rev': ++rev,
+      'weapon': profile.weapon,
+      'at': joinedAt,
+    });
+  }
   List<Map<String, dynamic>> players = [];
   String? problem;
   bool joined = false, playing = false;
@@ -39,7 +78,7 @@ class _RoomScreenState extends State<RoomScreen> with SingleTickerProviderStateM
 
   bool get hasHost => players.any((p) => p['host'] == true);
   int get size => widget.host
-      ? chosen ?? widget.size
+      ? widget.teams?.fold<int>(0, (a, b) => a + b) ?? chosen ?? widget.size
       : players.where((p) => p['host'] == true).map((p) => p['size'] as int).firstOrNull ?? 3;
 
   @override
@@ -49,7 +88,7 @@ class _RoomScreenState extends State<RoomScreen> with SingleTickerProviderStateM
     pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))
       ..repeat(reverse: true);
     // a guest joins at once, the host after picking the size
-    if (!widget.host) connect();
+    if (!widget.host || widget.teams != null) connect();
   }
 
   void pick(int count) {
@@ -68,6 +107,11 @@ class _RoomScreenState extends State<RoomScreen> with SingleTickerProviderStateM
                   height: 941,
                   child: Stack(children: [
                     Positioned.fill(child: Image.asset('assets/ui/pick.jpg', fit: BoxFit.fill)),
+                    const Positioned.fill(
+                        child: Glow([
+                      Rect.fromLTRB(175, 298, 783, 658),
+                      Rect.fromLTRB(889, 298, 1498, 658),
+                    ])),
                     button(const Rect.fromLTRB(175, 298, 783, 658), () => pick(2)),
                     button(const Rect.fromLTRB(889, 298, 1498, 658), () => pick(3)),
                     Positioned(
@@ -88,20 +132,23 @@ class _RoomScreenState extends State<RoomScreen> with SingleTickerProviderStateM
     channel = room;
     room
         .onPresenceSync((_) => sync())
-        .onBroadcast(event: 'start', callback: (_) => play())
+        .onBroadcast(event: 'start', callback: (m) => play(m['payload'] ?? m))
+        .onBroadcast(event: 'swap', callback: (m) {
+          final d = m['payload'] ?? m;
+          if (mounted && d['to'] == id) setState(() => asking = d['from'] as String);
+        })
+        .onBroadcast(event: 'swapped', callback: (m) {
+          final d = m['payload'] ?? m;
+          if (d['to'] != id) return;
+          myTeam = d['team'] as int;
+          announce();
+        })
         .onBroadcast(event: 'hit', callback: (m) => link.receive('hit', m))
         .onBroadcast(event: 'took', callback: (m) => link.receive('took', m))
         .onBroadcast(event: 'out', callback: (m) => link.receive('out', m))
         .subscribe((status, error) async {
       if (status == RealtimeSubscribeStatus.subscribed) {
-        await room.track({
-          'id': id,
-          'name': profile.name.isEmpty ? 'PLAYER' : profile.name,
-          'host': widget.host,
-          'size': size,
-          'weapon': profile.weapon,
-          'at': DateTime.now().millisecondsSinceEpoch,
-        });
+        await announce();
         if (mounted) setState(() => joined = true);
       } else if (status == RealtimeSubscribeStatus.channelError ||
           status == RealtimeSubscribeStatus.timedOut) {
@@ -119,10 +166,18 @@ class _RoomScreenState extends State<RoomScreen> with SingleTickerProviderStateM
   void sync() {
     final room = channel;
     if (room == null || !mounted) return;
-    final list = [
-      for (final state in room.presenceState())
-        for (final presence in state.presences) Map<String, dynamic>.from(presence.payload)
-    ];
+    // the newest word of each player
+    final latest = <String, Map<String, dynamic>>{};
+    for (final state in room.presenceState()) {
+      for (final presence in state.presences) {
+        final p = Map<String, dynamic>.from(presence.payload);
+        final old = latest[p['id']];
+        if (old == null || (p['rev'] as int? ?? 0) >= (old['rev'] as int? ?? 0)) {
+          latest[p['id'] as String] = p;
+        }
+      }
+    }
+    final list = latest.values.toList();
     // the host first, then by the time of joining
     list.sort((a, b) => a['host'] == true
         ? -1
@@ -132,6 +187,10 @@ class _RoomScreenState extends State<RoomScreen> with SingleTickerProviderStateM
     setState(() => players = list);
     if (hasHost && list.indexWhere((p) => p['id'] == id) >= size) {
       fail(tr('الغرفة ممتلئة', 'The room is full'));
+    } else if (hasHost && sizes != null && myTeam == null && sides.containsKey(id)) {
+      // keep the place given, so a swap of others never moves this player
+      myTeam = sides[id];
+      announce();
     }
   }
 
@@ -147,7 +206,7 @@ class _RoomScreenState extends State<RoomScreen> with SingleTickerProviderStateM
     if (room != null) Supabase.instance.client.removeChannel(room);
   }
 
-  Future<void> play() async {
+  Future<void> play(dynamic data) async {
     // still looking at the last results: tell the others not to wait for this phone
     if (playing) {
       Future.delayed(const Duration(seconds: 2), () {
@@ -155,7 +214,16 @@ class _RoomScreenState extends State<RoomScreen> with SingleTickerProviderStateM
       });
     }
     if (!mounted || playing || problem != null) return;
+    // the host's lists, so every phone agrees
+    fixed = Map<String, int>.from(data is Map && data['sides'] is Map ? data['sides'] as Map : {});
     playing = true;
+    await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+            builder: (_) => Versus(
+                [profile.name.isEmpty ? 'PLAYER' : profile.name, ...link.mates().values],
+                link.opponents().values.toList())));
+    if (!mounted) return;
     await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => TestMatch(link: link)));
     playing = false;
   }
@@ -217,7 +285,7 @@ class _RoomScreenState extends State<RoomScreen> with SingleTickerProviderStateM
                 fit: BoxFit.contain, filterQuality: FilterQuality.medium)),
       ],
       // the picture shows a dull button: golden and glowing only when the room is full
-      if (full) ...[
+      if (full && widget.host) ...[
         Positioned.fromRect(
             rect: spot.inflate(48),
             child: IgnorePointer(
@@ -228,15 +296,142 @@ class _RoomScreenState extends State<RoomScreen> with SingleTickerProviderStateM
             rect: spot,
             child: IgnorePointer(
                 child: Image.asset('assets/ui/start${l.seats}.png', fit: BoxFit.fill))),
-        if (widget.host)
-          button(spot, () => channel?.sendBroadcastMessage(event: 'start', payload: {})),
+        button(spot, start),
       ],
     ];
   }
 
+  void start() => channel?.sendBroadcastMessage(event: 'start', payload: {'sides': sides});
+
+  void send(String event, Map<String, dynamic> data) =>
+      channel?.sendBroadcastMessage(event: event, payload: data);
+
+  // one place in a team: a player, or an empty place to move to
+  Widget seat(Map<String, dynamic>? player, int team) {
+    final color = team == 0 ? const Color(0xFF29C5FF) : const Color(0xFFB14CFF);
+    final mine = sides[id];
+    final other = player != null && player['id'] != id && team != mine;
+    return GestureDetector(
+        onTap: () {
+          if (player == null && team != mine) {
+            myTeam = team;
+            announce();
+          } else if (other) {
+            send('swap', {'from': id, 'to': player['id']});
+          }
+        },
+        child: Container(
+            width: 330,
+            height: 250,
+            margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+                color: color.withValues(alpha: .18),
+                border: Border.all(color: color, width: 4),
+                borderRadius: BorderRadius.circular(26),
+                boxShadow: [BoxShadow(color: color.withValues(alpha: .55), blurRadius: 24)]),
+            child: player == null
+                ? Center(child: line(team == mine ? '...' : tr('انتقل هنا', 'Move here'), 34, color))
+                : Column(children: [
+                    name(player),
+                    Expanded(
+                        child: Image.asset('assets/ui/room_w${player['weapon'] == 1 ? 2 : 1}.png')),
+                    if (other) line(tr('اطلب التبديل', 'Ask to swap'), 26, color),
+                  ])));
+  }
+
+  Widget teamBoard() {
+    final two = sizes!, side = sides;
+    List<Map<String, dynamic>> of(int t) => [
+          for (final p in players)
+            if (side[p['id']] == t) p
+        ];
+    Widget column(int t) => Column(mainAxisSize: MainAxisSize.min, children: [
+          line(
+              two[1] == 1 && t == 1
+                  ? tr('البطل', 'BOSS')
+                  : t == 0
+                      ? tr('الفريق الأزرق', 'BLUE TEAM')
+                      : tr('الفريق البنفسجي', 'PURPLE TEAM'),
+              40),
+          for (var i = 0; i < two[t]; i++) seat(i < of(t).length ? of(t)[i] : null, t),
+        ]);
+    final asker = players.where((p) => p['id'] == asking).firstOrNull;
+    return Stack(children: [
+      Positioned.fill(child: Image.asset('assets/lobby_neon.jpg', fit: BoxFit.cover)),
+      Positioned(
+          left: 0,
+          right: 0,
+          top: 30,
+          child: GestureDetector(
+              onTap: () => Clipboard.setData(ClipboardData(text: widget.code)),
+              child: Center(
+                  child: line('${widget.code}   ${players.length}/$size   \u29C9', 50)))),
+      Positioned.fill(
+          top: 120,
+          bottom: 130,
+          child: FittedBox(
+              child: Row(mainAxisSize: MainAxisSize.min, textDirection: TextDirection.ltr, children: [
+            column(0),
+            Padding(padding: const EdgeInsets.all(30), child: line('VS', 90, const Color(0xFFFFC83D))),
+            column(1),
+          ]))),
+      if (widget.host && players.length >= size)
+        Positioned(
+            right: 40,
+            bottom: 30,
+            child: FilledButton(
+                onPressed: start,
+                style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFFFB62E),
+                    padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 24)),
+                child: Text(tr('ابدأ', 'START'), style: style(44, Colors.white)))),
+      if (asker != null && side[asking] != side[id])
+        Positioned(
+            left: 300,
+            right: 300,
+            bottom: 24,
+            child: ColoredBox(
+                color: const Color(0xF2090C2A),
+                child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Flexible(
+                          child: line(
+                              '${asker['name']}  ${tr('يطلب التبديل', 'wants to swap')}', 36)),
+                      const SizedBox(width: 24),
+                      FilledButton(
+                          onPressed: () {
+                            final old = side[id]!;
+                            myTeam = side[asking];
+                            announce();
+                            send('swapped', {'to': asking, 'team': old});
+                            setState(() => asking = null);
+                          },
+                          child: Text(tr('موافق', 'Accept'), style: style(30, Colors.white))),
+                      const SizedBox(width: 12),
+                      TextButton(
+                          onPressed: () => setState(() => asking = null),
+                          child: Text(tr('رفض', 'No'), style: style(30, Colors.white70))),
+                    ])))),
+      Positioned(
+          left: 30,
+          top: 30,
+          child: IconButton(
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.arrow_back_ios_new, color: Colors.white, size: 56))),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (widget.host && chosen == null) return picker();
+    if (widget.host && widget.teams == null && chosen == null) return picker();
+    if (sizes != null && joined && problem == null) {
+      return Scaffold(
+          backgroundColor: const Color(0xFF070E26),
+          body: Center(
+              child: FittedBox(child: SizedBox(width: 1672, height: 941, child: teamBoard()))));
+    }
     final l = size <= 2 ? _two : _three;
     // a guest does not know the size of the room until the host is seen
     final ready = joined && (widget.host || hasHost);
@@ -249,7 +444,9 @@ class _RoomScreenState extends State<RoomScreen> with SingleTickerProviderStateM
                     height: l.picture.height,
                     child: Stack(children: [
                       Positioned.fill(
-                          child: Image.asset('assets/ui/room${l.seats}.jpg', fit: BoxFit.fill)),
+                          child: Image.asset(
+                              'assets/ui/room${l.seats}${widget.host ? '' : '_guest'}.jpg',
+                              fit: BoxFit.fill)),
                       if (problem != null)
                         at(
                             Rect.fromLTWH(237, 300, l.picture.width - 474, 240),
@@ -261,6 +458,12 @@ class _RoomScreenState extends State<RoomScreen> with SingleTickerProviderStateM
                         ...room(l)
                       else
                         const Center(child: CircularProgressIndicator()),
+                      if (ready && problem == null)
+                        Positioned.fill(
+                            child: Glow([
+                          for (var i = 0; i < l.names.length; i++)
+                            l.names[i].expandToInclude(l.weapons[i])
+                        ])),
                       // the arrow drawn in the picture
                       button(l.back, () => Navigator.pop(context)),
                     ])))));

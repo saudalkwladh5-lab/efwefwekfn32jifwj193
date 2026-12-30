@@ -2,7 +2,11 @@
 // No Flutter here, so it can be tested alone. The last player alive wins.
 
 class Battle {
-  Battle(Iterable<String> opponents) : opponents = Set.of(opponents);
+  Battle(Iterable<String> opponents, [Iterable<String> mates = const []])
+      : opponents = Set.of(opponents),
+        mates = Set.of(mates);
+  final Set<String> mates;
+  bool down = false; // this player is out, the team may still win
   final Set<String> opponents, out = {};
   bool? won; // null while the match is running; decided once
   int damage = 0; // really taken from opponents in this match
@@ -30,11 +34,15 @@ class Battle {
   /// true the first time a hit arrives, false when it is repeated
   bool fresh(String from, Object? number) => number == null || _taken.add('$from:$number');
 
-  void died() => won ??= false;
+  void died() {
+    down = true;
+    if (mates.every(out.contains)) won ??= false;
+  }
 
   void left(String id) {
-    if (!opponents.contains(id)) return;
+    if (!opponents.contains(id) && !mates.contains(id)) return;
     out.add(id);
-    if (opponents.isNotEmpty && out.length == opponents.length) won ??= true;
+    if (opponents.isNotEmpty && opponents.every(out.contains)) won ??= true;
+    if (down && mates.every(out.contains)) won ??= false;
   }
 }

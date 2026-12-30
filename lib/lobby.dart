@@ -1,6 +1,7 @@
 import 'account.dart';
 import 'match.dart';
 import 'room.dart';
+import 'glow.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:audioplayers/audioplayers.dart';
@@ -1102,7 +1103,8 @@ class Armory extends StatelessWidget {
                                         opacity: i == 1 && !xp.scarUnlocked ? .3 : 1,
                                         child: Image.asset(i == 0
                                             ? 'assets/weapons/armory1.png'
-                                            : 'assets/weapons/w2.png')),
+                                            // lying flat, not tilted
+                                            : 'assets/ui/room_w2.png')),
                                     if (i == 1 && !xp.scarUnlocked)
                                       const Icon(Icons.lock, color: Colors.white, size: 90),
                                   ])),
@@ -1165,63 +1167,42 @@ class _Teams extends StatefulWidget {
 class _TeamsState extends State<_Teams> {
   bool _boss = false;
 
-  Widget _tab(String text, bool boss) => Expanded(
-      child: GestureDetector(
-          onTap: () => setState(() => _boss = boss),
-          child: Container(
-              height: 54,
-              margin: const EdgeInsets.symmetric(horizontal: 6),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                  color: _boss == boss ? const Color(0x8827D9FF) : const Color(0x2227D9FF),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: _cyan, width: 2)),
-              child: FittedBox(fit: BoxFit.scaleDown, child: Text(text, style: _s(28))))));
-
-  Widget _option(int n) {
-    final other = _boss ? 1 : n;
-    return Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => openLobby(context, 'TEAMS', '$n-$other'),
-            child: SizedBox(
-                height: 74,
-                child: _frame(
-                    cut: 18,
-                    Row(children: [
-                      const SizedBox(width: 30),
-                      const Icon(Icons.groups, color: Colors.white, size: 52),
-                      const SizedBox(width: 22),
-                      Container(width: 4, height: 44, color: _cyan),
-                      Expanded(child: Center(child: Text(tr('$n ضد $other', '$n vs $other'), style: _s(44)))),
-                      const Icon(Icons.chevron_right, color: Colors.white, size: 56),
-                      const SizedBox(width: 18),
-                    ])))));
-  }
+  // the picture, with places to touch on it (1420 x 490)
+  Widget _tap(Rect r, VoidCallback f) => Positioned.fromRect(
+      rect: r, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: f));
 
   @override
   Widget build(BuildContext context) => SizedBox(
-      width: 780,
-      height: 630,
-      child: _frame(
-          fill: const Color(0xF2061338),
-          cut: 36,
-          Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 36),
-              child: Column(children: [
-                SizedBox(
-                    height: 100,
-                    child: Row(children: [
-                      const SizedBox(width: 70),
-                      Expanded(child: Center(child: Text(tr('الفرق', 'TEAMS'), style: _s(54)))),
-                      _button(const Icon(Icons.close, color: Colors.white, size: 44), () => Navigator.pop(context),
-                          w: 70, h: 62),
-                    ])),
-                Row(children: [
-                  _tab(tr('فريق ضد فريق', 'TEAM BATTLE'), false),
-                  _tab(tr('الجميع ضد البطل', 'ALL VS BOSS'), true),
-                ]),
-                for (var n = 2; n <= 6; n++) _option(n),
-              ]))));
+      width: 1420,
+      height: 600,
+      child: Stack(children: [
+        Positioned(
+            left: 0,
+            top: 100,
+            width: 1420,
+            height: 490,
+            child: Stack(children: [
+              Positioned.fill(
+                  child: Image.asset('assets/ui/teams_${_boss ? 'boss' : '2v2'}.png', fit: BoxFit.fill)),
+              Positioned.fill(
+                  child: Glow([
+                _boss ? const Rect.fromLTRB(722, 34, 1312, 146) : const Rect.fromLTRB(98, 34, 694, 146),
+                const Rect.fromLTRB(84, 176, 1336, 424),
+              ])),
+              _tap(const Rect.fromLTRB(90, 20, 705, 155), () => setState(() => _boss = false)),
+              _tap(const Rect.fromLTRB(715, 20, 1330, 155), () => setState(() => _boss = true)),
+              _tap(const Rect.fromLTRB(70, 165, 1350, 435), () {
+                final nav = Navigator.of(context);
+                final teams = _boss ? const [2, 1] : const [2, 2];
+                nav.pop();
+                nav.push(_roomRoute(RoomScreen(_newCode(), host: true, teams: teams)));
+              }),
+            ])),
+        Positioned(
+            right: 20,
+            top: 0,
+            child: _button(const Icon(Icons.close, color: Colors.white, size: 54),
+                () => Navigator.pop(context),
+                w: 90, h: 82)),
+      ]));
 }

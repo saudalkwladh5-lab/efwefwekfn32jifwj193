@@ -15,17 +15,17 @@ const slip = 500, hold = 800;
 
 Point<double> _mid(Point<double> a, Point<double> b) => Point((a.x + b.x) / 2, (a.y + b.y) / 2);
 
-/// true only when the aiming point is on the body itself
-bool onBody(Body body, Point<double> aim) {
+/// true only when the aiming point is on the body itself. [assist] above 1 widens
+/// the head, arms and legs (never the trunk): used for shots, not for scanning.
+bool onBody(Body body, Point<double> aim, {double assist = 1}) {
   final ls = body['leftShoulder'], rs = body['rightShoulder'];
   if (ls == null || rs == null) return false;
   final chest = _mid(ls, rs);
   final lh = body['leftHip'], rh = body['rightHip'];
+  final hips = lh != null && rh != null ? _mid(lh, rh) : null;
   // seen from the side the shoulders look narrow, so the height of the trunk counts too
-  final trunk = lh != null && rh != null ? chest.distanceTo(_mid(lh, rh)) : 0.0;
+  final trunk = hips != null ? chest.distanceTo(hips) : 0.0;
   final width = max(max(ls.distanceTo(rs), trunk * .6), 30.0);
-  final head = body['nose'];
-  if (head != null && aim.distanceTo(head) < width * .45) return true;
   bool near(Point<double>? a, Point<double>? b, double r) {
     if (a == null || b == null) return false;
     final dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
@@ -33,16 +33,39 @@ bool onBody(Body body, Point<double> aim) {
     return aim.distanceTo(Point(a.x + dx * t, a.y + dy * t)) < r;
   }
 
-  // chest and stomach
-  final down = lh != null && rh != null ? _mid(lh, rh) : Point(chest.x, chest.y + width);
-  if (near(chest, down, width * .62)) return true;
-  const limbs = [
-    ('leftShoulder', 'leftElbow'), ('leftElbow', 'leftWrist'),
-    ('rightShoulder', 'rightElbow'), ('rightElbow', 'rightWrist'),
-    ('leftHip', 'leftKnee'), ('leftKnee', 'leftAnkle'),
-    ('rightHip', 'rightKnee'), ('rightKnee', 'rightAnkle'),
+  // the head: from the face and ears when seen, else above the shoulders (turned away)
+  final face = [
+    for (final n in ['nose', 'leftEye', 'rightEye', 'leftEar', 'rightEar'])
+      if (body[n] != null) body[n]!
   ];
-  return limbs.any((l) => near(body[l.$1], body[l.$2], width * .22));
+  final Point<double> head;
+  if (face.isNotEmpty) {
+    head = face.reduce((a, b) => a + b) * (1 / face.length);
+  } else {
+    final up = hips != null && trunk > 0 ? (chest - hips) * (1 / trunk) : const Point(0.0, -1.0);
+    head = chest + up * (width * .62);
+  }
+  if (aim.distanceTo(head) < width * .42 * assist) return true;
+
+  // chest and stomach
+  if (near(chest, hips ?? Point(chest.x, chest.y + width), width * .62)) return true;
+  // each limb is a wide band, as thick as that part of the body
+  const limbs = [
+    ('leftShoulder', 'leftElbow', .23), ('rightShoulder', 'rightElbow', .23),
+    ('leftElbow', 'leftWrist', .19), ('rightElbow', 'rightWrist', .19),
+    ('leftHip', 'leftKnee', .29), ('rightHip', 'rightKnee', .29),
+    ('leftKnee', 'leftAnkle', .22), ('rightKnee', 'rightAnkle', .22),
+  ];
+  if (limbs.any((l) => near(body[l.$1], body[l.$2], width * l.$3 * assist))) return true;
+  // the hands, a little past the wrists
+  for (final side in ['left', 'right']) {
+    final elbow = body['${side}Elbow'], wrist = body['${side}Wrist'];
+    if (elbow != null && wrist != null &&
+        near(wrist, wrist + (wrist - elbow) * .3, width * .19 * assist)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /// standing, with the whole body inside the screen. From behind the face is hidden,
@@ -152,7 +175,29 @@ class Targets {
   int _seen = 0, _last = 0, _good = 0, _known = 0;
   String? _lastId;
 
-  bool visible(int now) => body.isNotEmpty && now - _seen <= freshTime;
+  // where the arms, legs and head are for a shot, and how fast the person moves
+  Body _shot = const {};
+  Point<double> _speed = const Point(0, 0); // points a millisecond
+  Point<double>? _centre;
+  int _taken = 0;
+
+  void _follow(Body found, Body? shot, int taken) {
+    _shot = shot ?? found;
+    final ls = found['leftShoulder'], rs = found['rightShoulder'];
+    final centre = ls != null && rs != null ? _mid(ls, rs) : null;
+    final dt = taken - _taken;
+    _speed = const Point(0, 0);
+    if (centre != null && _centre != null && dt > 0 && dt <= 600) {
+      final moved = centre - _centre!;
+      // a jump wider than the body is another person or a wrong reading
+      if (moved.magnitude < max(ls!.distanceTo(rs!) * 1.5, 45)) _speed = moved * (1 / dt);
+    }
+    _centre = centre;
+    _taken = taken;
+  }
+
+  int fresh = freshTime; // longer on a slow phone
+  bool visible(int now) => body.isNotEmpty && now - _seen <= fresh;
 
   void _restart() {
     scan = 0;
@@ -199,7 +244,8 @@ class Targets {
   /// one camera picture. Returns the id when a scan has just finished.
   /// [whole] is false when the person is not standing with the whole body in view.
   String? update(Body found, Outfit? look, Point<double> aim, Iterable<String> players, int now,
-      {bool whole = true}) {
+      {bool whole = true, Body? shot, int? taken}) {
+    _follow(found, shot, taken ?? now);
     final step = min(now - _last, 300);
     _last = now;
     body = found;
@@ -295,13 +341,19 @@ class Targets {
   }
 
   /// the scanned player that a shot fired now would hit, if any
-  String? under(Point<double> aim, int now) => visible(now) && onBody(body, aim) ? current : null;
+  String? under(Point<double> aim, int now) {
+    if (!visible(now)) return null;
+    // the picture is a little old: look where the person has moved to since
+    final lead = _speed * min(max(now - _taken, 0), 220).toDouble();
+    return onBody(_shot, aim - lead, assist: 1.18) ? current : null;
+  }
 }
 
 /// Holds each shot until a picture taken after it shows the same player still under the aim,
 /// so a quick turn onto someone or something else does not hurt the scanned one.
 class Shots {
   final _held = <({String id, int damage, int at})>[];
+  int window = 600; // longer on a slow phone
 
   void fire(String id, int damage, int at) => _held.add((id: id, damage: damage, at: at));
 
@@ -310,7 +362,7 @@ class Shots {
     final hits = <String, int>{};
     _held.removeWhere((s) {
       if (s.at > taken) return false;
-      if (s.id == seen && taken - s.at <= 600) hits[s.id] = (hits[s.id] ?? 0) + s.damage;
+      if (s.id == seen && taken - s.at <= window) hits[s.id] = (hits[s.id] ?? 0) + s.damage;
       return true;
     });
     return hits;

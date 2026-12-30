@@ -21,6 +21,9 @@ declare
   old public.match_rewards;
 begin
   if me is null then return jsonb_build_object('ok', false, 'error', 'not_signed_in'); end if;
+  if coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) then
+    return jsonb_build_object('ok', false, 'error', 'guest');
+  end if;
   if p_match is null or p_won is null then return jsonb_build_object('ok', false, 'error', 'bad_request'); end if;
   if not public.allow_call(me, 'match_reward', 10) then
     return jsonb_build_object('ok', false, 'error', 'too_many_requests');

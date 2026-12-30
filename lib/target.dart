@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:google_mlkit_commons/google_mlkit_commons.dart';
 import 'package:google_mlkit_pose_detection/google_mlkit_pose_detection.dart';
 import 'package:material_ui/material_ui.dart';
+import 'ammo_store.dart';
+import 'zoom.dart';
 import 'battle.dart';
 import 'damage.dart';
 import 'health_bar.dart';
@@ -100,12 +102,14 @@ class _TargetLayerState extends State<TargetLayer> {
           mode: PoseDetectionMode.stream,
           model: _every == 110 ? PoseDetectionModel.accurate : PoseDetectionModel.base));
   final targets = Targets();
+  List<double>? before; // the last small picture, to tell walking forward from back
   final clock = Stopwatch()..start();
   // not null while a shot would land: the damage numbers show only then
   final onTarget = ValueNotifier<String?>(null);
   final pending = <String, int>{}; // damage not sent yet
   final queue = Shots(); // shots waiting for the next picture
   Timer? sending, hiding;
+  double spent = 0; // milliseconds one picture takes on this phone
   String notice = '';
   Color noticeColor = Colors.white;
   Size screen = Size.zero;
@@ -164,7 +168,6 @@ class _TargetLayerState extends State<TargetLayer> {
       // only what was really taken counts for the shooter
       amount = before - playerHealth.value;
       HapticFeedback.heavyImpact();
-      say('${tr('أصابك', 'Hit by')} $name  -$amount', Colors.redAccent);
       link.send('took', {
         'to': from,
         'from': link.me,
@@ -176,21 +179,22 @@ class _TargetLayerState extends State<TargetLayer> {
       amount = battle.confirmed(from, number, amount);
       if (amount == 0) return;
       xp.add(amount);
-      say(
-          data['dead'] == true
-              ? '${tr('هزمت', 'You defeated')} $name'
-              : '${tr('أصبت', 'You hit')} $name  -$amount',
-          Colors.greenAccent);
+      if (data['dead'] == true) say('${tr('هزمت', 'You defeated')} $name', Colors.greenAccent);
     }
   }
 
   // shots of an automatic weapon are added up, a few messages a second
   void flush() {
+    if (pending.isEmpty) {
+      sending = null;
+      return;
+    }
     final link = widget.link!;
     pending.forEach((to, amount) => link.send('hit',
         {'to': to, 'from': link.me, 'amount': amount, 'n': widget.battle!.hit(to, amount)}));
     pending.clear();
-    sending = null;
+    // the first hit leaves at once; those that follow it closely go together
+    sending = Timer(const Duration(milliseconds: 150), flush);
   }
 
   Future<void> look(CameraImage image) async {
@@ -200,17 +204,27 @@ class _TargetLayerState extends State<TargetLayer> {
     final taken = checked;
     try {
       final c = widget.camera;
-      final held = c.value.deviceOrientation == DeviceOrientation.landscapeRight ? 270 : 90;
+      final held = (c.value.lockedCaptureOrientation ?? c.value.deviceOrientation) == DeviceOrientation.landscapeRight ? 270 : 90;
       final turn = Platform.isAndroid ? (c.description.sensorOrientation - held + 360) % 360 : 0;
       final size = Size(image.width.toDouble(), image.height.toDouble());
-      final poses = await detector.processImage(InputImage.fromBytes(
+      final input = InputImage.fromBytes(
           bytes: image.planes.first.bytes,
           metadata: InputImageMetadata(
               size: size,
               rotation: InputImageRotationValue.fromRawValue(turn)!,
               format: Platform.isAndroid ? InputImageFormat.nv21 : InputImageFormat.bgra8888,
-              bytesPerRow: image.planes.first.bytesPerRow)));
+              bytesPerRow: image.planes.first.bytesPerRow));
+      final poses = await detector.processImage(input);
       if (!mounted || closed) return;
+      if (needAmmo.value) {
+        final plane = image.planes.first;
+        final small = shrink(plane.bytes, plane.bytesPerRow, image.width, image.height,
+            Platform.isAndroid ? 1 : 4);
+        if (before != null) growth.add(zoom(before!, small));
+        before = small;
+      } else {
+        before = null;
+      }
       final points = <String, Point<double>>{
         if (poses.isNotEmpty)
           for (final p in poses.first.landmarks.values)
@@ -219,10 +233,15 @@ class _TargetLayerState extends State<TargetLayer> {
       // the camera picture covers the screen; move each point onto it
       final picture = turn == 90 || turn == 270 ? size.flipped : size;
       final s = max(screen.width / picture.width, screen.height / picture.height);
-      final found = points.map((k, p) => MapEntry(
-          k,
-          Point((p.x - picture.width / 2) * s + screen.width / 2,
-              (p.y - picture.height / 2) * s + screen.height / 2)));
+      Point<double> onto(Point<double> p) => Point((p.x - picture.width / 2) * s + screen.width / 2,
+          (p.y - picture.height / 2) * s + screen.height / 2);
+      final found = points.map((k, p) => MapEntry(k, onto(p)));
+      // for shots only, less certain points count too: old phones often doubt the limbs
+      final limbs = <String, Point<double>>{
+        if (poses.isNotEmpty)
+          for (final p in poses.first.landmarks.values)
+            if (p.likelihood > .4) p.type.name: onto(Point(p.x, p.y))
+      };
       final plane = image.planes.first;
       final light = brightness(
           plane.bytes, plane.bytesPerRow, image.width, image.height, Platform.isAndroid);
@@ -247,7 +266,8 @@ class _TargetLayerState extends State<TargetLayer> {
       }
       String? scanned;
       setState(() =>
-          scanned = targets.update(found, colours, aim, opponents.keys, now, whole: whole));
+          scanned = targets.update(found, colours, aim, opponents.keys, now,
+          whole: whole, shot: limbs, taken: taken));
       if (scanned != null) {
         if (back && targets.backFor == null) {
           HapticFeedback.heavyImpact();
@@ -258,12 +278,17 @@ class _TargetLayerState extends State<TargetLayer> {
         }
       }
       warnIfAlike();
+      // judged on the picture itself, the moment it is read
+      queue.confirm(targets.under(aim, taken), taken).forEach(hit);
       onTarget.value = targets.under(aim, now);
-      queue.confirm(onTarget.value, taken).forEach(hit);
     } catch (_) {
       // one bad picture is skipped; the next one is tried
     } finally {
       working = false;
+      // a slow phone is given a little longer, within limits
+      spent = spent == 0 ? (now - taken).toDouble() : spent * .8 + (now - taken) * .2;
+      targets.fresh = (spent * 1.8).round().clamp(400, 900);
+      queue.window = (spent * 2.2).round().clamp(600, 1100);
     }
   }
 
@@ -281,12 +306,10 @@ class _TargetLayerState extends State<TargetLayer> {
   // a shot that the next picture agreed with
   void hit(String id, int amount) {
     HapticFeedback.mediumImpact();
-    if (widget.link == null) {
-      say('${tr('أصبت', 'You hit')} ${opponents[id]}  -$amount', Colors.greenAccent);
-      return;
-    }
+    hitMark.value++;
+    if (widget.link == null) return;
     pending[id] = (pending[id] ?? 0) + amount;
-    sending ??= Timer(const Duration(milliseconds: 200), flush);
+    if (sending == null) flush();
   }
 
   void warnIfAlike() {
@@ -396,6 +419,11 @@ class _TargetLayerState extends State<TargetLayer> {
                               : label(notice, noticeColor, 22)))),
           if (targets.waiting != null)
             Positioned(left: 0, right: 0, top: screen.height * .28, child: Center(child: who())),
+          AmmoStore(
+              landscapeLeft: () =>
+                  (widget.camera.value.lockedCaptureOrientation ??
+                      widget.camera.value.deviceOrientation) !=
+                  DeviceOrientation.landscapeRight),
           IgnorePointer(child: DamageNumbers(onTarget)),
           // under the aiming circle, in the middle of the screen
           Positioned(

@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:camera/camera.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'account.dart';
 import 'battle.dart';
 import 'crosshair.dart';
 import 'health_bar.dart';
+import 'hit_mark.dart';
 import 'hud.dart';
 import 'link.dart';
 import 'results.dart';
@@ -27,8 +29,11 @@ class _TestMatchState extends State<TestMatch> {
   CameraController? camera;
   bool failed = false, over = false;
   int reward = 0; // PA the server added for this match
+  String rewardNote = ''; // why nothing was added
   late final Battle? battle =
-      widget.link == null ? null : Battle(widget.link!.opponents().keys);
+      widget.link == null
+      ? null
+      : Battle(widget.link!.opponents().keys, widget.link!.mates().keys);
   Timer? watching, ending;
   final missing = <String, int>{}; // seconds each opponent has not been seen
 
@@ -42,8 +47,8 @@ class _TestMatchState extends State<TestMatch> {
     playerHealth.addListener(healthChanged);
     // a phone that closed or lost its connection says nothing
     watching = Timer.periodic(const Duration(seconds: 1), (_) {
-      final here = link.opponents();
-      for (final id in battle!.opponents) {
+      final here = {...link.opponents(), ...link.mates()};
+      for (final id in {...battle!.opponents, ...battle!.mates}) {
         missing[id] = here.containsKey(id) ? 0 : (missing[id] ?? 0) + 1;
         if (missing[id]! >= 6) gone(id);
       }
@@ -51,11 +56,16 @@ class _TestMatchState extends State<TestMatch> {
   }
 
   void healthChanged() {
-    if (playerHealth.value != 0 || battle!.won != null) return;
+    if (playerHealth.value != 0 || battle!.won != null || battle!.down) return;
     battle!.died();
     // after the answer to the last hit has left, so the shooter gets its points
     scheduleMicrotask(leaveMatch);
-    finish();
+    // in a team match the others may still be playing
+    if (battle!.won != null) {
+      finish();
+    } else {
+      setState(() {});
+    }
   }
 
   void leaveMatch() => widget.link!.send('out', {'from': widget.link!.me});
@@ -72,7 +82,12 @@ class _TestMatchState extends State<TestMatch> {
       if (mounted) setState(() => over = true);
     });
     claimMatchReward(battle!.won!).then((added) {
-      if (mounted) setState(() => reward = added);
+      if (mounted) {
+        setState(() {
+          reward = added.amount;
+          rewardNote = added.note;
+        });
+      }
     });
   }
 
@@ -87,6 +102,13 @@ class _TestMatchState extends State<TestMatch> {
           enableAudio: false,
           imageFormatGroup: Platform.isAndroid ? ImageFormatGroup.nv21 : ImageFormatGroup.bgra8888);
       await controller.initialize();
+      final side = controller.value.deviceOrientation == DeviceOrientation.landscapeRight
+          ? DeviceOrientation.landscapeRight
+          : DeviceOrientation.landscapeLeft;
+      try {
+        await SystemChrome.setPreferredOrientations([side]);
+        await controller.lockCaptureOrientation(side);
+      } catch (_) {}
       if (!mounted) {
         await controller.dispose();
         return;
@@ -107,6 +129,8 @@ class _TestMatchState extends State<TestMatch> {
       if (battle!.won == null) leaveMatch();
     }
     camera?.dispose();
+    SystemChrome.setPreferredOrientations(
+        [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     super.dispose();
   }
 
@@ -120,6 +144,7 @@ class _TestMatchState extends State<TestMatch> {
             won: battle!.won!,
             damage: battle!.damage,
             coins: reward,
+            note: rewardNote,
             onContinue: () => Navigator.pop(context)),
         const UnlockNotice(),
       ]));
@@ -138,6 +163,7 @@ class _TestMatchState extends State<TestMatch> {
             const WeaponLayer(),
             const IgnorePointer(child: CustomPaint(painter: Crosshair())),
             TargetLayer(preview, link: widget.link, battle: battle, onOut: gone),
+            const IgnorePointer(child: HitMark()),
           ],
           if (failed)
             Center(
@@ -149,6 +175,18 @@ class _TestMatchState extends State<TestMatch> {
               top: 64,
               child: SafeArea(left: false, child: IgnorePointer(child: XpCounter()))),
           const UnlockNotice(),
+          if (battle != null && battle!.down)
+            Positioned.fill(
+                child: AbsorbPointer(
+                    child: ColoredBox(
+                        color: const Color(0xB0000000),
+                        child: Center(
+                            child: Text(
+                                tr('خرجت من الجولة، انتظر زميلك', 'You are out. Wait for your team'),
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 22,
+                                    decoration: TextDecoration.none)))))),
         ]));
   }
 }

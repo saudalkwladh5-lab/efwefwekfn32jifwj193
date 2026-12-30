@@ -12,6 +12,15 @@ const controlHomes = {
   'ammo': Offset(18, 88),
 };
 
+// the aim button starts on the left side, the others on the right
+Offset homeOf(String name, Size screen) {
+  final home = controlHomes[name]!;
+  return name == 'aim' ? Offset(screen.width - 112, 232) : home;
+}
+
+// a new name for the aim button, so an old saved place does not move it back
+String _key(String name) => name == 'aim' ? 'control_aim_left' : 'control_$name';
+
 // how far it was moved (parts of the screen's width and height) and its size
 typedef Spot = ({double dx, double dy, double scale});
 const Spot _usual = (dx: 0, dy: 0, scale: 1);
@@ -37,7 +46,7 @@ class Controls extends ChangeNotifier {
     try {
       final p = await SharedPreferences.getInstance();
       for (final name in controlHomes.keys) {
-        final v = p.getStringList('control_$name')?.map(double.tryParse).toList();
+        final v = p.getStringList(_key(name))?.map(double.tryParse).toList();
         if (v != null && v.length == 3 && !v.contains(null)) {
           _spots[name] = (dx: v[0]!, dy: v[1]!, scale: v[2]!);
         }
@@ -53,7 +62,7 @@ class Controls extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     for (final name in controlHomes.keys) {
       final s = of(name);
-      await p.setStringList('control_$name', ['${s.dx}', '${s.dy}', '${s.scale}']);
+      await p.setStringList(_key(name), ['${s.dx}', '${s.dy}', '${s.scale}']);
     }
     _loaded = true;
   }
@@ -93,7 +102,7 @@ class _ControlsEditorState extends State<ControlsEditor> {
   }
 
   void drag(String name, Offset by, Size screen) {
-    final home = controlHomes[name]!;
+    final home = homeOf(name, screen);
     final s = controls.of(name);
     // it stays on the screen
     final right = (home.dx - (s.dx * screen.width + by.dx)).clamp(0.0, screen.width - 60);
@@ -106,7 +115,7 @@ class _ControlsEditorState extends State<ControlsEditor> {
   }
 
   Widget button(Size screen, String name, Widget look) {
-    final home = controlHomes[name]!;
+    final home = homeOf(name, screen);
     final s = controls.of(name);
     final inner = Transform.scale(
         scale: s.scale,

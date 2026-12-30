@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'account.dart';
+import 'glow.dart';
 import 'legal.dart';
 
 /// first screen: opens Google's window at once, and stays until the player
@@ -58,42 +59,35 @@ class _LoginState extends State<LoginGate> {
   void failed() => ScaffoldMessenger.of(context)
       .showSnackBar(SnackBar(content: Text('تعذر تسجيل الدخول، حاول مرة أخرى\n$signInError')));
 
-  Widget button(String text, Color color, Color ink, VoidCallback tap) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: SizedBox(
-          width: 320,
-          height: 52,
-          child: FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: color, foregroundColor: ink),
-              onPressed: tap,
-              child: Text(text,
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)))));
-
   Widget link(String text, bool terms) => TextButton(
       onPressed: () => openLegal(context, terms: terms),
-      child: Text(text, style: const TextStyle(color: Color(0xFF9DB8FF))));
+      child: Text(text, style: const TextStyle(color: Colors.white70, fontSize: 24)));
+
+  Widget tap(Rect r, VoidCallback f) => Positioned.fromRect(
+      rect: r, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: f));
 
   @override
   Widget build(BuildContext context) {
     if (entered == true) return widget.child;
     if (entered == null) return const ColoredBox(color: Color(0xFF060B3A));
+    const googleButton = Rect.fromLTRB(472, 498, 1202, 614);
+    const guestButton = Rect.fromLTRB(542, 691, 1131, 779);
     return Scaffold(
-      backgroundColor: const Color(0xFF060B3A),
-      body: Center(
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Image.asset('assets/logo.png', height: 120),
-            const SizedBox(height: 16),
-            button('الدخول بحساب Google', Colors.white, const Color(0xFF0E2046), google),
-            button('الدخول كضيف', const Color(0xFF24408C), Colors.white, guest),
-            Row(mainAxisSize: MainAxisSize.min, children: [
-              link('الشروط', true),
-              link('الخصوصية', false),
-            ]),
-          ]),
-        ),
-      ),
-    );
+        backgroundColor: const Color(0xFF060B3A),
+        body: Center(
+            child: FittedBox(
+                child: SizedBox(
+                    width: 1672,
+                    height: 941,
+                    child: Stack(children: [
+                      Positioned.fill(child: Image.asset('assets/ui/login.jpg', fit: BoxFit.fill)),
+                      const Positioned.fill(child: Glow([googleButton, guestButton])),
+                      tap(googleButton, google),
+                      tap(guestButton, guest),
+                      Positioned(
+                          left: 20,
+                          bottom: 16,
+                          child: Row(children: [link('الشروط', true), link('الخصوصية', false)])),
+                    ])))));
   }
 }

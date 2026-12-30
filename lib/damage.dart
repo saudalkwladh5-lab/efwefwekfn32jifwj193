@@ -13,6 +13,26 @@ class ShotSignal extends ChangeNotifier {
 
 final shots = ShotSignal();
 
+// a hit that landed on an opponent: the aiming mark shows it
+final hitMark = ValueNotifier<int>(0);
+
+// the ammunition store: the weapon says when it needs it, the store (ammo_store.dart) says when it is reached
+final needAmmo = ValueNotifier<bool>(false);
+final resupply = ValueNotifier<int>(0);
+// the ammunition was taken: the screen flashes
+final pickedUp = ValueNotifier<int>(0);
+
+// how much the camera picture grew since the last one; null on a blank wall
+class Growth extends ChangeNotifier {
+  double? value;
+  void add(double? v) {
+    value = v;
+    notifyListeners();
+  }
+}
+
+final growth = Growth();
+
 // One white number over the player under the aiming mark. A new hit replaces it at
 // once and pops again, so numbers never pile up.
 class DamageNumbers extends StatefulWidget {

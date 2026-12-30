@@ -3,6 +3,7 @@ class MatchLink {
   MatchLink(this.me, this.opponents, this.send);
   final String me;
   final Map<String, String> Function() opponents; // id -> name
+  Map<String, String> Function() mates = () => {}; // the same team
   final void Function(String event, Map<String, dynamic> data) send;
   void Function(String event, Map<String, dynamic> data)? listener;
 
