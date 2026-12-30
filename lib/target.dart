@@ -114,7 +114,8 @@ class _TargetLayerState extends State<TargetLayer> {
   Color noticeColor = Colors.white;
   Size screen = Size.zero;
   Reid? reid; // null until loaded, or when it cannot run
-  bool dark = false;
+  bool dim = false, dark = false; // dark: the warning is shown
+  int? dimSince;
   int checked = 0;
   bool working = false, closed = false, broken = false;
 
@@ -246,7 +247,10 @@ class _TargetLayerState extends State<TargetLayer> {
       final light = brightness(
           plane.bytes, plane.bytesPerRow, image.width, image.height, Platform.isAndroid);
       // two limits, so the warning does not flicker
-      dark = light < (dark ? 70 : 55);
+      dim = light < (dim ? 70 : 55);
+      // shown only after seven seconds of low light without a break
+      dimSince = dim ? dimSince ?? now : null;
+      dark = dimSince != null && now - dimSince! >= 7000;
       final colours = _lookOf(image, turn, points);
       final back = targets.backFor != null;
       final whole = wholeBody(found, Point(screen.width, screen.height), head: !back);
@@ -425,6 +429,15 @@ class _TargetLayerState extends State<TargetLayer> {
                       widget.camera.value.deviceOrientation) !=
                   DeviceOrientation.landscapeRight),
           IgnorePointer(child: DamageNumbers(onTarget)),
+          // small, top left, under the pause button and the XP
+          if (dark)
+            Positioned(
+                left: 12,
+                top: 96,
+                child: SafeArea(
+                    left: false,
+                    child: IgnorePointer(
+                        child: label(tr('الإضاءة ضعيفة', 'Low light'), Colors.amberAccent, 12)))),
           // under the aiming circle, in the middle of the screen
           Positioned(
               left: 0,
@@ -432,9 +445,6 @@ class _TargetLayerState extends State<TargetLayer> {
               top: screen.height * .58,
               child: IgnorePointer(
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                if (dark)
-                  label(tr('الإضاءة ضعيفة، قوِّ ضوء الغرفة', 'Low light. Turn up the room light'),
-                      Colors.amberAccent, 20),
                 if (targets.partial)
                   label(
                       tr('يجب أن يكون الهدف واقفاً وتظهر جميع أجزاء جسمه',

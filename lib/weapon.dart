@@ -70,7 +70,7 @@ class _WeaponLayerState extends State<WeaponLayer>
   // time of one picture of the reload; the SCAR follows its video, 24 pictures a second
   Duration get reloadStep => Duration(microseconds: rifle ? 83333 : 54000);
   late int ammo = magazine;
-  // one more full magazine; after it only the ammunition store gives ammo
+  // spare magazines never run out: this stays 1
   int spare = 1;
   void tellNeed() => needAmmo.value = ammo == 0 && spare == 0;
 
@@ -362,6 +362,7 @@ class _WeaponLayerState extends State<WeaponLayer>
       }
       shots.fire(damage);
       setState(() {
+        ammo--;
         flash = !auto && !sighted;
       });
       tellNeed();
@@ -429,7 +430,6 @@ class _WeaponLayerState extends State<WeaponLayer>
     setState(() {
       reloading = false;
       ammo = magazine;
-      spare--;
     });
     tellNeed();
     pulse();
@@ -484,13 +484,22 @@ class _WeaponLayerState extends State<WeaponLayer>
       child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('∞',
+            Text('$ammo/$magazine',
+                textDirection: TextDirection.ltr,
                 style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 26,
+                    color: ammo <= magazine ~/ 4 ? const Color(0xFFFF4040) : Colors.white,
+                    fontSize: rifle ? 14 : 22,
                     fontWeight: FontWeight.w800,
                     decoration: TextDecoration.none,
-                    shadows: [Shadow(color: Colors.black, blurRadius: 4)])),
+                    shadows: const [Shadow(color: Colors.black, blurRadius: 4)])),
+            Text('x∞',
+                textDirection: TextDirection.ltr,
+                style: TextStyle(
+                    color: spare == 0 ? const Color(0xFFFF4040) : const Color(0xFFFFD36A),
+                    fontSize: rifle ? 12 : 16,
+                    fontWeight: FontWeight.w900,
+                    decoration: TextDecoration.none,
+                    shadows: const [Shadow(color: Colors.black, blurRadius: 4)])),
             const SizedBox(height: 3),
             AnimatedBuilder(
                 animation: glow,
@@ -766,7 +775,7 @@ Widget firePreview() => Container(
 Widget ammoPreview() => const Padding(
     padding: EdgeInsets.symmetric(horizontal: 12),
     child: Column(mainAxisSize: MainAxisSize.min, children: [
-      Text('∞',
+      Text('30/30',
           textDirection: TextDirection.ltr,
           style: TextStyle(
               color: Colors.white,
