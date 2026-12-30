@@ -362,7 +362,6 @@ class _WeaponLayerState extends State<WeaponLayer>
       }
       shots.fire(damage);
       setState(() {
-        ammo--;
         flash = !auto && !sighted;
       });
       tellNeed();
@@ -485,22 +484,13 @@ class _WeaponLayerState extends State<WeaponLayer>
       child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text('$ammo/$magazine',
-                textDirection: TextDirection.ltr,
+            const Text('∞',
                 style: TextStyle(
-                    color: ammo <= magazine ~/ 4 ? const Color(0xFFFF4040) : Colors.white,
-                    fontSize: rifle ? 14 : 22,
+                    color: Colors.white,
+                    fontSize: 26,
                     fontWeight: FontWeight.w800,
                     decoration: TextDecoration.none,
-                    shadows: const [Shadow(color: Colors.black, blurRadius: 4)])),
-            Text('x$spare',
-                textDirection: TextDirection.ltr,
-                style: TextStyle(
-                    color: spare == 0 ? const Color(0xFFFF4040) : const Color(0xFFFFD36A),
-                    fontSize: rifle ? 12 : 16,
-                    fontWeight: FontWeight.w900,
-                    decoration: TextDecoration.none,
-                    shadows: const [Shadow(color: Colors.black, blurRadius: 4)])),
+                    shadows: [Shadow(color: Colors.black, blurRadius: 4)])),
             const SizedBox(height: 3),
             AnimatedBuilder(
                 animation: glow,
@@ -711,25 +701,6 @@ class _WeaponLayerState extends State<WeaponLayer>
       // aim through the sights
       placed(screen, 'aim', aimButton(toggleAim, aimed)),
       placed(screen, 'fire', fireButton()),
-      if (ammo == 0 && !reloading && frame != null)
-        Positioned(
-            top: screen.height / 2 + 24,
-            left: 0,
-            right: 0,
-            child: IgnorePointer(
-                child: Text(
-                    spare == 0
-                        ? tr('نفدت الذخيرة! اذهب إلى مخزن الذخيرة', 'No ammo! Go to the ammo store')
-                        : 'NO AMMO',
-                    textAlign: TextAlign.center,
-                    textDirection: spare == 0 && settings.rtl ? TextDirection.rtl : TextDirection.ltr,
-                    style: const TextStyle(
-                        color: Color(0xFFFF2A1F),
-                        fontSize: 13,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: .5,
-                        decoration: TextDecoration.none,
-                        shadows: [Shadow(color: Color(0xCC000000), blurRadius: 2, offset: Offset(0, 1))])))),
       // shown for the moment the weapon needs to get ready
       if (!ready)
         Positioned.fill(
@@ -795,7 +766,7 @@ Widget firePreview() => Container(
 Widget ammoPreview() => const Padding(
     padding: EdgeInsets.symmetric(horizontal: 12),
     child: Column(mainAxisSize: MainAxisSize.min, children: [
-      Text('30/30',
+      Text('∞',
           textDirection: TextDirection.ltr,
           style: TextStyle(
               color: Colors.white,
