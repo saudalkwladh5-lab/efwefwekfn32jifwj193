@@ -46,7 +46,7 @@ class _Upper extends TextInputFormatter {
 }
 
 // a panel that grows over the current screen and moves clear of the keyboard
-void _overlay(BuildContext context, Widget Function(BuildContext) panel, {bool mustStay = false}) =>
+void _overlay(BuildContext context, Widget Function(BuildContext) panel, {bool mustStay = false, double width = 920}) =>
     showGeneralDialog<void>(
         context: context,
         barrierDismissible: !mustStay,
@@ -70,11 +70,11 @@ void _overlay(BuildContext context, Widget Function(BuildContext) panel, {bool m
                           child: FittedBox(
                               fit: BoxFit.scaleDown,
                               child: SizedBox(
-                                  width: 920 * k,
+                                  width: width * k,
                                   height: 650 * k,
                                   child: FittedBox(
                                       child: SizedBox(
-                                          width: 920,
+                                          width: width,
                                           height: 650,
                                           child: Center(
                                               child: Material(type: MaterialType.transparency, child: panel(d))))))))))); 
@@ -1075,57 +1075,6 @@ class _FfaMenuState extends State<FfaMenu> with SingleTickerProviderStateMixin {
       ]);
 }
 
-class Armory extends StatelessWidget {
-  const Armory({super.key});
-
-  @override
-  Widget build(BuildContext context) => _page(ListenableBuilder(
-      listenable: Listenable.merge([profile, progress, settings, xp]),
-      builder: (_, __) => Stack(children: [
-            const Positioned(left: 44, top: 36, child: _Back()),
-            Positioned(left: 0, right: 0, top: 42, child: Center(child: Text(tr('الأسلحة', 'ARMORY'), style: _s(60)))),
-            Positioned.fill(
-                top: 150,
-                child: Center(
-                    child: Wrap(alignment: WrapAlignment.center, spacing: 24, runSpacing: 24, children: [
-                  for (var i = 0; i < weaponNames.length; i++)
-                    GestureDetector(
-                        onTap: () => profile.pick(i),
-                        child: SizedBox(
-                            width: 500,
-                            height: 350,
-                            child: _frame(
-                                edge: profile.weapon == i ? _gold : _cyan.withValues(alpha: .5),
-                                Column(children: [
-                                  Expanded(
-                                      child: Stack(alignment: Alignment.center, children: [
-                                    Opacity(
-                                        opacity: i == 1 && !xp.scarUnlocked ? .3 : 1,
-                                        child: Image.asset(i == 0
-                                            ? 'assets/weapons/armory1.png'
-                                            // lying flat, not tilted
-                                            : 'assets/ui/room_w2.png')),
-                                    if (i == 1 && !xp.scarUnlocked)
-                                      const Icon(Icons.lock, color: Colors.white, size: 90),
-                                  ])),
-                                  Padding(
-                                      padding: const EdgeInsets.all(14),
-                                      child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                                        Text(weaponNames[i], style: _s(34)),
-                                        Text(
-                                            i == 1 && !xp.scarUnlocked
-                                                ? '${xp.total} / $scarXp XP'
-                                                : 'UNLOCKED',
-                                            textDirection: TextDirection.ltr,
-                                            style: _s(26, i == 1 && !xp.scarUnlocked ? _gold : _cyan)),
-                                        if (profile.weapon == i)
-                                          const Icon(Icons.check_circle, color: _gold, size: 40),
-                                      ])),
-                                ])))),
-                ]))),
-          ])));
-}
-
 // the PA coin counter at the top of the home screen
 class CoinPill extends StatelessWidget {
   const CoinPill({super.key});
@@ -1156,7 +1105,7 @@ class CoinPill extends StatelessWidget {
 }
 
 // the small TEAMS window: it covers only the middle of the screen
-void openTeams(BuildContext context) => _overlay(context, (_) => const _Teams());
+void openTeams(BuildContext context) => _overlay(context, (_) => const _Teams(), width: 1460);
 
 class _Teams extends StatefulWidget {
   const _Teams();

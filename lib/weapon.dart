@@ -756,7 +756,7 @@ Widget aimButton(VoidCallback onTap, bool aimed) => GestureDetector(
     onTap: onTap,
     child: CustomPaint(size: const Size(56, 56), painter: _Scope(aimed)));
 
-// a simple scope: a ring, four short lines and a red dot; blue while aiming
+// a simple scope: a ring, four short lines; blue while aiming
 class _Scope extends CustomPainter {
   const _Scope(this.aimed);
   final bool aimed;
@@ -775,7 +775,6 @@ class _Scope extends CustomPainter {
     for (final way in const [Offset(1, 0), Offset(-1, 0), Offset(0, 1), Offset(0, -1)]) {
       canvas.drawLine(c + way * (r * .34), c + way * (r * .8), line);
     }
-    canvas.drawCircle(c, 3, Paint()..color = const Color(0xFFFF3B30));
   }
 
   @override

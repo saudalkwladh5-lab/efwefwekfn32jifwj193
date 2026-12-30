@@ -346,16 +346,6 @@ class _SettingsScreenState extends State<_SettingsScreen> with TickerProviderSta
                 onHorizontalDragEnd: (_) => _drag(false),
                 onHorizontalDragCancel: () => _drag(false))),
         _at(166, 302, 1346, 98, const _Flash(child: SizedBox.expand())),
-        // the licence of the weapon model asks for this line
-        _at(
-            336,
-            884,
-            1000,
-            40,
-            const Center(
-                child: Text('"animated pistol" by DJMaesen, CC BY 4.0, modified',
-                    textDirection: TextDirection.ltr,
-                    style: TextStyle(color: Colors.white70, fontSize: 24, decoration: TextDecoration.none)))),
         _at(333, 438, 300, 50, _ar(_qualityName(settings.quality), 44)),
         _at(333, 543, 300, 50, _ar(settings.language, 44)),
         ..._words(),
