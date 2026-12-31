@@ -5,8 +5,10 @@ import 'package:material_ui/material_ui.dart';
 // The weapon calls this for every shot, with the damage that shot does.
 class ShotSignal extends ChangeNotifier {
   int damage = 0;
+  bool head = false; // set while the shot is handled, when it lands on a head
   void fire(int amount) {
     damage = amount;
+    head = false;
     notifyListeners();
   }
 }
@@ -56,7 +58,8 @@ class _DamageNumbersState extends State<DamageNumbers> with SingleTickerProvider
     shots.addListener(hit);
   }
 
-  Widget number(int value) {
+  Widget number(int value, bool head) {
+    final face = head ? const Color(0xFFFFC400) : Colors.white; // gold for the head
     TextStyle style({Paint? line, Color? color, List<Shadow>? shadows}) => TextStyle(
         fontFamily: 'Barlow',
         fontSize: 46,
@@ -73,17 +76,25 @@ class _DamageNumbersState extends State<DamageNumbers> with SingleTickerProvider
     Widget text(TextStyle s) =>
         Text('$value', textDirection: TextDirection.ltr, maxLines: 1, softWrap: false, style: s);
     // painted once, then only moved and scaled
-    return RepaintBoundary(
-        child: Stack(alignment: Alignment.center, children: [
+    final digits = Stack(alignment: Alignment.center, children: [
       Transform.translate(
           offset: const Offset(0, 3),
           child: text(style(color: const Color(0x66000000), shadows: const [
             Shadow(color: Color(0x99000000), blurRadius: 6)
           ]))),
       text(style(line: outline)),
-      text(style(color: Colors.white, shadows: const [
-        Shadow(color: Color(0x66FFFFFF), blurRadius: 5)
+      text(style(color: face, shadows: [
+        Shadow(color: face.withValues(alpha: .4), blurRadius: 5)
       ])),
+    ]);
+    // a small gold skull beside the number of a head shot
+    return RepaintBoundary(
+        child: Row(mainAxisSize: MainAxisSize.min, textDirection: TextDirection.ltr, children: [
+      if (head) ...[
+        const CustomPaint(size: Size(30, 32), painter: _Skull()),
+        const SizedBox(width: 6),
+      ],
+      digits,
     ]));
   }
 
@@ -96,8 +107,8 @@ class _DamageNumbersState extends State<DamageNumbers> with SingleTickerProvider
     }
     setState(() {
       spot = next;
-      damage = shots.damage;
-      picture = number(damage);
+      damage = shots.head ? shots.damage * 2 : shots.damage;
+      picture = number(damage, shots.head);
     });
     life.forward(from: 0);
   }
@@ -115,9 +126,9 @@ class _DamageNumbersState extends State<DamageNumbers> with SingleTickerProvider
         return Stack(children: [
           if (picture != null)
             Positioned(
-                left: middle.dx + spot.dx - 60,
+                left: middle.dx + spot.dx - 90,
                 top: middle.dy + spot.dy - 32,
-                width: 120,
+                width: 180,
                 height: 64,
                 child: AnimatedBuilder(
                     animation: life,
@@ -137,4 +148,43 @@ class _DamageNumbersState extends State<DamageNumbers> with SingleTickerProvider
                     })),
         ]);
       });
+}
+
+// drawn in code, so no picture file is needed
+class _Skull extends CustomPainter {
+  const _Skull();
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 30, size.height / 32);
+    final head = Path.combine(
+        PathOperation.union,
+        Path()..addOval(const Rect.fromLTWH(2, 2, 26, 23)),
+        Path()
+          ..addRRect(RRect.fromRectAndRadius(
+              const Rect.fromLTWH(8, 18, 14, 12), const Radius.circular(3))));
+    canvas.drawPath(
+        head,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4
+          ..strokeJoin = StrokeJoin.round
+          ..color = const Color(0xFF0A0A0A));
+    canvas.drawPath(head, Paint()..color = const Color(0xFFFFC400));
+    final dark = Paint()..color = const Color(0xFF0A0A0A);
+    canvas.drawCircle(const Offset(10, 14), 4, dark);
+    canvas.drawCircle(const Offset(20, 14), 4, dark);
+    canvas.drawPath(
+        Path()
+          ..moveTo(15, 18)
+          ..lineTo(12.5, 22)
+          ..lineTo(17.5, 22)
+          ..close(),
+        dark);
+    for (final x in const [11.5, 15.0, 18.5]) {
+      canvas.drawRect(Rect.fromLTWH(x - .6, 25, 1.2, 5), dark);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter old) => false;
 }

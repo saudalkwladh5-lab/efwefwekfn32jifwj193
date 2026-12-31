@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:camera/camera.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_commons/google_mlkit_commons.dart';
@@ -10,6 +11,7 @@ import 'ammo_store.dart';
 import 'zoom.dart';
 import 'battle.dart';
 import 'damage.dart';
+import 'people.dart';
 import 'health_bar.dart';
 import 'link.dart';
 import 'reid.dart';
@@ -102,6 +104,17 @@ class _TargetLayerState extends State<TargetLayer> {
           mode: PoseDetectionMode.stream,
           model: _every == 110 ? PoseDetectionModel.accurate : PoseDetectionModel.base));
   final targets = Targets();
+  // the hit sound, for every weapon; a few players so quick hits overlap
+  final bangs = List.generate(3, (_) => AudioPlayer());
+  int bang = 0;
+  // every person in the picture, and the last answer of it
+  People? people;
+  List<Person> persons = const [];
+  int searched = -10000;
+  // a second, single-picture pose detector for one cut-out person
+  final middle = PoseDetector(
+      options: PoseDetectorOptions(
+          mode: PoseDetectionMode.single, model: PoseDetectionModel.base));
   List<double>? before; // the last small picture, to tell walking forward from back
   final clock = Stopwatch()..start();
   // not null while a shot would land: the damage numbers show only then
@@ -128,7 +141,15 @@ class _TargetLayerState extends State<TargetLayer> {
   void initState() {
     super.initState();
     shots.addListener(shot);
+    // plays along with the weapon sounds instead of stopping them
+    final mix = AudioContextConfig(focus: AudioContextConfigFocus.mixWithOthers).build();
+    for (final p in bangs) {
+      p.setAudioContext(mix).catchError((Object _) {});
+    }
     widget.link?.listener = message;
+    People.load().then((model) {
+      if (mounted) people = model;
+    });
     Reid.load().then((model) {
       if (!mounted) return;
       reid = model;
@@ -226,23 +247,71 @@ class _TargetLayerState extends State<TargetLayer> {
       } else {
         before = null;
       }
-      final points = <String, Point<double>>{
-        if (poses.isNotEmpty)
-          for (final p in poses.first.landmarks.values)
-            if (p.likelihood > .6) p.type.name: Point(p.x, p.y)
-      };
       // the camera picture covers the screen; move each point onto it
       final picture = turn == 90 || turn == 270 ? size.flipped : size;
       final s = max(screen.width / picture.width, screen.height / picture.height);
       Point<double> onto(Point<double> p) => Point((p.x - picture.width / 2) * s + screen.width / 2,
           (p.y - picture.height / 2) * s + screen.height / 2);
+      var pose = poses.isEmpty ? null : poses.first;
+      var shift = 0.0;
+      Map<String, Point<double>> read(double sure) => {
+            if (pose != null)
+              for (final p in pose!.landmarks.values)
+                if (p.likelihood > sure) p.type.name: Point(p.x + shift, p.y)
+          };
+      bool aimed() => inFrame(read(.4).map((k, p) => MapEntry(k, onto(p))), aim);
+      // nobody under the aim: find all the persons and read the body of the one there
+      if (!aimed()) {
+        final plane = image.planes.first;
+        final finder = people;
+        if (finder != null && now - searched >= 500) {
+          try {
+            persons = await finder.find(image, turn);
+          } catch (_) {
+            people = null;
+            persons = const [];
+          }
+          searched = now;
+          if (!mounted || closed) return;
+        }
+        // the aim as a share of the upright picture
+        final x = ((aim.x - screen.width / 2) / s + picture.width / 2) / picture.width;
+        final y = ((aim.y - screen.height / 2) / s + picture.height / 2) / picture.height;
+        final person = personAt(persons, x, y);
+        // without the second model, the middle of the picture is tried as before
+        if (person != null || (people == null && pose != null)) {
+          final strip = middleStrip(
+              plane.bytes,
+              plane.bytesPerRow,
+              image.width,
+              image.height,
+              turn,
+              Platform.isAndroid,
+              person == null ? .5 : (person.right - person.left + .1).clamp(.25, 1.0),
+              person == null ? .5 : (person.left + person.right) / 2);
+          final again = await middle.processImage(InputImage.fromBytes(
+              bytes: strip.bytes,
+              metadata: InputImageMetadata(
+                  size: Size(strip.width.toDouble(), strip.height.toDouble()),
+                  rotation: InputImageRotationValue.fromRawValue(turn)!,
+                  format: Platform.isAndroid ? InputImageFormat.nv21 : InputImageFormat.bgra8888,
+                  bytesPerRow: Platform.isAndroid ? strip.width : strip.width * 4)));
+          if (!mounted || closed) return;
+          if (again.isNotEmpty) {
+            final first = pose, firstShift = shift;
+            pose = again.first;
+            shift = strip.left.toDouble();
+            if (!aimed()) {
+              pose = first;
+              shift = firstShift;
+            }
+          }
+        }
+      }
+      final points = read(.6);
       final found = points.map((k, p) => MapEntry(k, onto(p)));
       // for shots only, less certain points count too: old phones often doubt the limbs
-      final limbs = <String, Point<double>>{
-        if (poses.isNotEmpty)
-          for (final p in poses.first.landmarks.values)
-            if (p.likelihood > .4) p.type.name: onto(Point(p.x, p.y))
-      };
+      final limbs = read(.4).map((k, p) => MapEntry(k, onto(p)));
       final plane = image.planes.first;
       final light = brightness(
           plane.bytes, plane.bytesPerRow, image.width, image.height, Platform.isAndroid);
@@ -255,8 +324,8 @@ class _TargetLayerState extends State<TargetLayer> {
       final back = targets.backFor != null;
       final whole = wholeBody(found, Point(screen.width, screen.height), head: !back);
       final model = reid;
-      // the second model is heavy: asked only while nobody is locked
-      if (model != null && colours != null && whole && (back || targets.current == null)) {
+      // the second model is heavy: asked while nobody is locked, then once in a while
+      if (model != null && colours != null && whole && (back || targets.needsCheck(now))) {
         try {
           colours.person = await model.describe(image, turn, points.values);
         } catch (_) {
@@ -304,13 +373,17 @@ class _TargetLayerState extends State<TargetLayer> {
   void shot() {
     final id = targets.under(aim, now);
     if (id == null) return;
-    queue.fire(id, shots.damage, now);
+    // the head takes double; the number on the screen reads the same flag
+    shots.head = targets.headShot(aim, now);
+    queue.fire(id, shots.head ? shots.damage * 2 : shots.damage, now);
   }
 
   // a shot that the next picture agreed with
   void hit(String id, int amount) {
     HapticFeedback.mediumImpact();
     hitMark.value++;
+    final p = bangs[bang++ % bangs.length];
+    p.stop().then((_) => p.play(AssetSource('sfx/hit.mp3'))).catchError((Object _) {});
     if (widget.link == null) return;
     pending[id] = (pending[id] ?? 0) + amount;
     if (sending == null) flush();
@@ -366,10 +439,14 @@ class _TargetLayerState extends State<TargetLayer> {
   void dispose() {
     closed = true;
     shots.removeListener(shot);
+    for (final p in bangs) {
+      p.dispose();
+    }
     widget.link?.listener = null;
     sending?.cancel();
     hiding?.cancel();
     detector.close();
+    middle.close();
     onTarget.dispose();
     super.dispose();
   }
