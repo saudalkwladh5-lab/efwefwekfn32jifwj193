@@ -153,10 +153,7 @@ class _TargetLayerState extends State<TargetLayer> {
     Reid.load().then((model) {
       if (!mounted) return;
       reid = model;
-      if (model == null) {
-        say(tr('النموذج الجديد لم يعمل، التعرف بالألوان فقط', 'New model failed. Colours only'),
-            Colors.orangeAccent, 5);
-      }
+      if (model == null) say('LOAD: ${Reid.error}', Colors.orangeAccent, 30);
     });
     widget.camera.startImageStream(look).catchError((Object _) {
       if (mounted) setState(() => broken = true);
@@ -328,12 +325,9 @@ class _TargetLayerState extends State<TargetLayer> {
       if (model != null && colours != null && whole && (back || targets.needsCheck(now))) {
         try {
           colours.person = await model.describe(image, turn, points.values);
-        } catch (_) {
+        } catch (e) {
           reid = null;
-          if (mounted) {
-            say(tr('توقف النموذج الجديد، التعرف بالألوان فقط', 'New model stopped. Colours only'),
-                Colors.orangeAccent, 5);
-          }
+          if (mounted) say('RUN: $e', Colors.orangeAccent, 30);
         }
         if (!mounted || closed) return;
       }

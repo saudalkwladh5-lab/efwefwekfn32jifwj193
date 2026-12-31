@@ -10,6 +10,7 @@ class Reid {
   Reid._(this._model);
   final IsolateInterpreter _model;
   static Future<Reid?>? _loading;
+  static String error = ''; // temporary: why the model did not load
 
   /// loaded once and kept for the whole app. null when it cannot run on this phone.
   static Future<Reid?> load() => _loading ??= _load();
@@ -20,7 +21,8 @@ class Reid {
           options: InterpreterOptions()..threads = 2);
       interpreter.allocateTensors();
       return Reid._(await IsolateInterpreter.create(address: interpreter.address));
-    } catch (_) {
+    } catch (e) {
+      error = '$e';
       return null;
     }
   }
