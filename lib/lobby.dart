@@ -175,13 +175,13 @@ class _JoinState extends State<_Join> {
       width: 860,
       height: 620,
       child: _frame(
-          fill: const Color(0xF2131A4A),
-          edge: _purple,
+          fill: const Color(0xF245202C),
+          edge: const Color(0xFFEA5169),
           cut: 40,
           Column(children: [
             Container(
                 height: 120,
-                decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF2457E6), _purple])),
+                decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFFEA5169), Color(0xFFB8394F)])),
                 padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: Row(children: [
                   const SizedBox(width: 90),
@@ -218,7 +218,7 @@ class _JoinState extends State<_Join> {
                     : tr('جارٍ البحث عن هواتف قريبة\u{2026}', 'LOOKING FOR NEARBY PHONES\u{2026}'),
                 style: _s(30, const Color(0xFFD5E2FF))),
             const Spacer(),
-            Container(height: 8, color: const Color(0xFF2DFFB0)),
+            Container(height: 8, color: const Color(0xFF32D17C)),
           ])));
 }
 

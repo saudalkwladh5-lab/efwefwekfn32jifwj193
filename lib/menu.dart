@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'progress.dart';
 import 'menu_live.dart';
 import 'lobby.dart';
+import 'choose_mode.dart';
 import 'geo.dart';
 import 'settings.dart';
 import 'music.dart';
@@ -72,11 +73,7 @@ class Home extends StatelessWidget {
                                   tap(1045, 0, 1200, 117, rewards),
                                   tap(0, 772, 532, 898, rewards),
                                   at(1573, 27, 1642, 95, const GearButton()),
-                                  tap(20, 245, 545, 693, () => _say(context, 'SOLO', const Text('COMING SOON'))),
-                                  at(520, 261, 1101, 730, FfaMenu(
-                                      join: () => openJoin(context),
-                                      create: () => openCreate(context))),
-                                  tap(1137, 262, 1620, 704, () => openTeams(context)),
+                                  tap(20, 245, 1620, 730, () => _go(context, const ChooseMode())),
                                 ]))))))) ;
   }
 }

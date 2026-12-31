@@ -42,11 +42,3 @@ jobs:
           name: phantom-ipa
           path: phantom.ipa
       # the newest build, always at the same download address
-      - name: Publish to Releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          v=$(sed -nE 's/^version:[ ]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' pubspec.yaml)
-          cp phantom.ipa phantom-ar.ipa
-          gh release create "v$v" --title "PHANTOM AR $v" --notes "PHANTOM AR $v" || true
-          gh release upload "v$v" phantom-ar.ipa --clobber
